@@ -1,0 +1,155 @@
+# Configuração comum a todos os ambientes.
+# Valores sensíveis vêm SEMPRE de variáveis de ambiente; nada de segredos neste arquivo.
+spring:
+  application:
+    name: sl-smart-api
+  threads:
+    virtual:
+      enabled: true
+  main:
+    banner-mode: off
+
+  # Usuário de aplicação: sem superusuário/BYPASSRLS (Row Level Security sempre aplicada).
+  datasource:
+    url: ${SLSMART_DB_URL:jdbc:postgresql://localhost:5432/slsmart}
+    username: ${SLSMART_DB_USERNAME:slsmart_app}
+    password: ${SLSMART_DB_PASSWORD:}
+    hikari:
+      pool-name: slsmart-pool
+      maximum-pool-size: ${SLSMART_DB_POOL_SIZE:10}
+      minimum-idle: 2
+      connection-timeout: 5000
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+          batch_size: 50
+        order_inserts: true
+        order_updates: true
+        # Carrega coleções preguiçosas em lote (listagens de produtos com variações, imagens e tags).
+        default_batch_fetch_size: 50
+
+  # Migrations executadas com o usuário dono do esquema; o callback afterMigrate
+  # cria/atualiza o usuário de aplicação com privilégios mínimos.
+  flyway:
+    enabled: true
+    locations: classpath:db/migration,classpath:db/callback
+    # Explícita: com usuário próprio, o Spring tentaria derivar a URL do DataSource da aplicação
+    # (TenantAwareDataSource, um wrapper), o que falha.
+    url: ${spring.datasource.url}
+    user: ${SLSMART_DB_MIGRATION_USERNAME:slsmart}
+    password: ${SLSMART_DB_MIGRATION_PASSWORD:}
+    validate-on-migrate: true
+    clean-disabled: true
+    placeholders:
+      appDbUser: ${spring.datasource.username}
+      appDbPassword: ${spring.datasource.password}
+
+  data:
+    redis:
+      host: ${SLSMART_REDIS_HOST:localhost}
+      port: ${SLSMART_REDIS_PORT:6379}
+      password: ${SLSMART_REDIS_PASSWORD:}
+      timeout: 2s
+
+  cache:
+    type: redis
+
+  jackson:
+    default-property-inclusion: non_null
+    deserialization:
+      fail-on-unknown-properties: false
+    time-zone: UTC
+
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 10MB
+
+server:
+  port: ${SLSMART_SERVER_PORT:8080}
+  shutdown: graceful
+  forward-headers-strategy: framework
+  error:
+    include-stacktrace: never
+    include-message: never
+
+slsmart:
+  security:
+    jwt:
+      secret: ${SLSMART_JWT_SECRET:}
+      issuer: ${SLSMART_JWT_ISSUER:sl-smart}
+      access-token-ttl: 15m
+      allow-ephemeral-secret: false
+    refresh-token:
+      ttl: 7d
+      absolute-ttl: 30d
+      reuse-grace-period: 30s
+      cookie-name: slsmart_rt
+      cookie-path: /api/v1/auth
+      cookie-secure: ${SLSMART_REFRESH_COOKIE_SECURE:true}
+    login:
+      max-failed-attempts: 5
+      lock-duration: 15m
+    bootstrap-admin:
+      email: ${SLSMART_BOOTSTRAP_ADMIN_EMAIL:}
+      password: ${SLSMART_BOOTSTRAP_ADMIN_PASSWORD:}
+      full-name: ${SLSMART_BOOTSTRAP_ADMIN_NAME:Administrador da Plataforma}
+  cors:
+    allowed-origins: ${SLSMART_CORS_ALLOWED_ORIGINS:}
+  cache:
+    default-ttl: 10m
+    key-prefix: "slsmart:"
+  storage:
+    endpoint: ${SLSMART_STORAGE_ENDPOINT:http://localhost:8333}
+    region: ${SLSMART_STORAGE_REGION:us-east-1}
+    bucket: ${SLSMART_STORAGE_BUCKET:${STORAGE_BUCKET:slsmart-media}}
+    access-key: ${SLSMART_STORAGE_ACCESS_KEY:${STORAGE_ACCESS_KEY:}}
+    secret-key: ${SLSMART_STORAGE_SECRET_KEY:${STORAGE_SECRET_KEY:}}
+    path-style-access: ${SLSMART_STORAGE_PATH_STYLE:true}
+    public-base-url: ${SLSMART_MEDIA_PUBLIC_BASE_URL:/api/v1/public/media}
+  fiscal:
+    # none | mock | nfce | sat | nfe — mock só em dev/test (RN-FIS-01)
+    provider: ${SLSMART_FISCAL_PROVIDER:none}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: when-authorized
+      group:
+        readiness:
+          include: readinessState,db,redis
+  info:
+    env:
+      enabled: false
+  tracing:
+    sampling:
+      probability: ${SLSMART_TRACING_SAMPLING:0.1}
+  observations:
+    key-values:
+      application: sl-smart-api
+
+springdoc:
+  api-docs:
+    enabled: ${SLSMART_SWAGGER_ENABLED:true}
+  swagger-ui:
+    enabled: ${SLSMART_SWAGGER_ENABLED:true}
+    operations-sorter: alpha
+    tags-sorter: alpha
+    display-request-duration: true
+  default-produces-media-type: application/json
+
+logging:
+  pattern:
+    level: "%5p [requestId=%X{requestId:-}]"

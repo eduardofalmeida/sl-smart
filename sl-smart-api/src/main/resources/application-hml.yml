@@ -1,0 +1,7 @@
+# Homologação: mesmas restrições de produção, com logs estruturados e Swagger habilitável.
+logging:
+  structured:
+    format:
+      console: ecs
+  level:
+    com.slsmart: INFO

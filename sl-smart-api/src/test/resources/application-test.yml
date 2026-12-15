@@ -1,0 +1,8 @@
+slsmart:
+  fiscal:
+    provider: mock
+
+management:
+  tracing:
+    sampling:
+      probability: 1.0

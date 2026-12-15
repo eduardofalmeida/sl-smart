@@ -1,0 +1,28 @@
+# Desenvolvimento local (API via Maven/IDE contra postgres, redis e storage do compose).
+# O .env da raiz é lido pelo LocalDotEnvEnvironmentPostProcessor (não importe o arquivo
+# com spring.config.import: ele define SPRING_PROFILES_ACTIVE=prod).
+slsmart:
+  security:
+    jwt:
+      # Sem SLSMART_JWT_SECRET, gera chave efêmera em memória (tokens expiram a cada reinício).
+      allow-ephemeral-secret: true
+    refresh-token:
+      # Vite em http://localhost sem TLS.
+      cookie-secure: ${SLSMART_REFRESH_COOKIE_SECURE:false}
+  cors:
+    allowed-origins: ${SLSMART_CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
+  fiscal:
+    provider: ${SLSMART_FISCAL_PROVIDER:mock}
+
+management:
+  endpoint:
+    health:
+      show-details: always
+  tracing:
+    sampling:
+      probability: 1.0
+
+logging:
+  level:
+    com.slsmart: DEBUG
+    org.flywaydb: INFO

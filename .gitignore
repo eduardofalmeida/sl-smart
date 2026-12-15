@@ -1,0 +1,29 @@
+# Segredos e ambientes locais
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Sistema operacional / IDEs
+.DS_Store
+.idea/
+*.iml
+.vscode/*
+!.vscode/extensions.json
+
+# Backend
+sl-smart-api/target/
+sl-smart-api/.mvn/wrapper/maven-wrapper.jar
+
+# Frontend
+sl-smart-web/node_modules/
+sl-smart-web/dist/
+sl-smart-web/coverage/
+sl-smart-web/.vite/
+*.tsbuildinfo
+
+# Backups e logs locais
+backups/
+logs/
+*.log

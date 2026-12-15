@@ -1,0 +1,83 @@
+package com.slsmart.reports.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
+
+import com.slsmart.audit.repository.AuditLogRepository;
+import com.slsmart.cash.repository.CashSessionRepository;
+import com.slsmart.delivery.repository.DeliveryOrderRepository;
+import com.slsmart.finance.repository.AccountPayableRepository;
+import com.slsmart.finance.repository.AccountReceivableRepository;
+import com.slsmart.finance.repository.CommissionRepository;
+import com.slsmart.inventory.repository.StockBalanceRepository;
+import com.slsmart.reports.dto.ReportKind;
+import com.slsmart.reports.repository.SaleItemReportRepository;
+import com.slsmart.sales.repository.SaleRepository;
+import com.slsmart.shared.tenant.StoreContext;
+import com.slsmart.shared.tenant.TenantContext;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Pageable;
+
+@ExtendWith(MockitoExtension.class)
+class ReportServiceTest {
+
+    @Mock private SaleRepository sales;
+    @Mock private SaleItemReportRepository items;
+    @Mock private StockBalanceRepository balances;
+    @Mock private CashSessionRepository sessions;
+    @Mock private AccountReceivableRepository receivables;
+    @Mock private AccountPayableRepository payables;
+    @Mock private DeliveryOrderRepository deliveries;
+    @Mock private CommissionRepository commissions;
+    @Mock private AuditLogRepository auditLogs;
+
+    private ReportService service;
+    private final UUID tenantId = UUID.randomUUID();
+    private final UUID storeId = UUID.randomUUID();
+    private final Instant from = Instant.parse("2026-10-01T00:00:00Z");
+    private final Instant to = Instant.parse("2026-11-01T00:00:00Z");
+
+    @BeforeEach
+    void setUp() {
+        service = new ReportService(sales, items, balances, sessions, receivables, payables, deliveries, commissions,
+                auditLogs);
+        TenantContext.enterTenant(tenantId);
+        StoreContext.set(storeId);
+    }
+
+    @AfterEach
+    void tearDown() {
+        TenantContext.clear();
+        StoreContext.clear();
+    }
+
+    @Test
+    void buildsProductAndFinanceTables() {
+        when(items.soldByProduct(eq(tenantId), eq(storeId), eq(from), eq(to), any(Pageable.class)))
+                .thenReturn(List.<Object[]>of(new Object[] {"Vinho", new BigDecimal("90.00"), 3L}));
+        when(receivables.listInPeriod(eq(tenantId), eq(storeId), eq(from), eq(to), any(Pageable.class)))
+                .thenReturn(List.of());
+        when(payables.listInPeriod(eq(tenantId), eq(storeId), eq(from), eq(to), any(Pageable.class)))
+                .thenReturn(List.of());
+
+        var products = service.table(ReportKind.PRODUCTS, from, to, false);
+        assertThat(products.headers()).contains("Produto");
+        assertThat(products.rows()).hasSize(1);
+        assertThat(products.rows().getFirst().getFirst()).isEqualTo("Vinho");
+
+        var finance = service.table(ReportKind.FINANCE, from, to, false);
+        assertThat(finance.kind()).isEqualTo(ReportKind.FINANCE);
+        assertThat(finance.rows()).isEmpty();
+    }
+}

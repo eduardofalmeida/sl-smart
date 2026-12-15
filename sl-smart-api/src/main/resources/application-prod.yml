@@ -1,0 +1,28 @@
+# Produção: todos os segredos são obrigatórios via ambiente. Nenhum dado de demonstração é carregado.
+spring:
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    clean-disabled: true
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+slsmart:
+  security:
+    jwt:
+      allow-ephemeral-secret: false
+  fiscal:
+    provider: ${SLSMART_FISCAL_PROVIDER:none}
+
+logging:
+  structured:
+    format:
+      console: ecs
+  level:
+    root: INFO
+    com.slsmart: INFO
