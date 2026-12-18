@@ -87,6 +87,9 @@ public class TabItem {
     @Column(name = "sort_order", nullable = false)
     private int sortOrder;
 
+    @Column(name = "service_fee_exempt", nullable = false)
+    private boolean serviceFeeExempt;
+
     @OneToMany(mappedBy = "item", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("sortOrder")
     private List<TabItemAddon> addons = new ArrayList<>();
@@ -169,6 +172,11 @@ public class TabItem {
         this.billed = true;
         this.saleId = saleId;
         this.status = TabItemStatus.BILLED;
+    }
+
+    /** Isenção da taxa de serviço copiada do catálogo no lançamento (D-124). */
+    public void markServiceFeeExempt(boolean exempt) {
+        this.serviceFeeExempt = exempt;
     }
 
     public void moveTo(Tab destination, int sortOrder) {

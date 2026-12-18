@@ -2,6 +2,7 @@ package com.slsmart.catalog.dto;
 
 import com.slsmart.catalog.domain.MeasureUnit;
 import com.slsmart.catalog.domain.ProductType;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
@@ -22,5 +23,6 @@ public record ProductSummary(
         List<String> codes,
         List<String> tags,
         String thumbnailUrl,
+        @Schema(description = "Alguma variação tem ficha técnica (D-126).") boolean hasRecipe,
         Long version) {
 }

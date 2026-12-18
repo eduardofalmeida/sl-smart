@@ -5,6 +5,8 @@ import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
 import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
@@ -64,6 +66,14 @@ public class ProductVariant {
     @Column(name = "sort_order", nullable = false)
     private int sortOrder;
 
+    /** Embalagem de compra (D-126): 1 {@code purchaseUnit} = {@code purchaseFactor} unidades de estoque. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "purchase_unit", length = 3)
+    private MeasureUnit purchaseUnit;
+
+    @Column(name = "purchase_factor")
+    private BigDecimal purchaseFactor;
+
     @ElementCollection
     @CollectionTable(name = "product_barcode", joinColumns = @JoinColumn(name = "variant_id"))
     private Set<Barcode> barcodes = new HashSet<>();
@@ -89,6 +99,12 @@ public class ProductVariant {
         this.sortOrder = sortOrder;
     }
 
+    public void configurePurchase(MeasureUnit unit, BigDecimal factor) {
+        boolean set = unit != null && factor != null && factor.signum() > 0;
+        this.purchaseUnit = set ? unit : null;
+        this.purchaseFactor = set ? factor : null;
+    }
+
     /** Libera nome e código para que outra variação do mesmo produto possa assumi-los na mesma operação. */
     public void releaseIdentifiers(boolean releaseName, boolean releaseCode) {
         if (releaseName) {
@@ -111,12 +127,12 @@ public class ProductVariant {
     }
 
     /** Sincroniza a ficha técnica (ingrediente → quantidade, na ordem informada). */
-    public void replaceRecipe(LinkedHashMap<UUID, BigDecimal> items) {
+    public void replaceRecipe(LinkedHashMap<UUID, RecipeLine> items) {
         recipe.removeIf(item -> !items.containsKey(item.getIngredientVariantId()));
         Map<UUID, RecipeItem> existing = recipe.stream()
                 .collect(Collectors.toMap(RecipeItem::getIngredientVariantId, item -> item));
         int order = 0;
-        for (Map.Entry<UUID, BigDecimal> entry : items.entrySet()) {
+        for (Map.Entry<UUID, RecipeLine> entry : items.entrySet()) {
             RecipeItem item = existing.get(entry.getKey());
             if (item == null) {
                 recipe.add(new RecipeItem(this, entry.getKey(), entry.getValue(), order));

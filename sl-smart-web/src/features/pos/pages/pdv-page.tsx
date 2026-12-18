@@ -8,8 +8,6 @@ import { toastApiError } from '@/lib/toast-api-error'
 import { QueryError } from '@/components/feedback/query-error'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
-import { SegmentedControl } from '@/components/ui/segmented-control'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input, MoneyInput } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -26,6 +24,9 @@ import { experienceApi } from '@/features/experience/api/experience-api'
 import { isOfflinePayment, offlineApi, offlineKeys } from '@/features/offline/api/offline-api'
 import { cacheSnapshot, enqueueSale, listQueuedSales, syncQueuedSales } from '@/features/offline/offline-queue'
 import { useSessionStore } from '@/stores/session-store'
+import { AddonDialog } from '../components/addon-dialog'
+import { CategoryFilter } from '../components/category-filter'
+import { ProductTile } from '../components/product-tile'
 import {
   posApi,
   posKeys,
@@ -37,10 +38,8 @@ import {
 import { SaleReceiptTicket } from '../components/sale-receipt-ticket'
 import { SendToTabDialog } from '../components/send-to-tab-dialog'
 import {
-  addonGroupCount,
   addonSelection,
   findExact,
-  invalidAddonGroup,
   isExactCode,
   lineAmount,
   requiresAddonChoice,
@@ -48,6 +47,7 @@ import {
   sameAddonIds,
   visibleAddonGroups,
 } from '../pos-catalog'
+import { notifyStockWarnings } from '@/features/inventory/stock-warnings'
 
 const PAGE_SIZE = 40
 const FAVORITES = 'FAVORITES'
@@ -404,6 +404,7 @@ export function PdvPage() {
     await queryClient.invalidateQueries({ queryKey: posKeys.sales() })
     clearDraft()
     presentSale(sale)
+    notifyStockWarnings(t, sale.stockWarnings)
     toast.success(sale.status === 'SUSPENDED' ? t('pos.suspendedOk') : sale.status === 'AWAITING_PAYMENT' ? t('pos.awaitingPix') : t('pos.completed'))
   }, [clearDraft, presentSale, queryClient, t])
 
@@ -673,17 +674,11 @@ export function PdvPage() {
             <Button type="button" variant="ghost" onClick={dismissReceipt}>{t('common.close')}</Button>
           </div>
         ) : null}
-        <SegmentedControl
-          scroll
-          label={t('pos.categories')}
-          value={categoryId ?? 'ALL'}
-          onValueChange={(value) => setCategoryId(value === 'ALL' ? undefined : value)}
-          size="touch"
-          options={[
-            { value: 'ALL', label: t('pos.allCategories') },
-            { value: FAVORITES, label: t('pos.favorites') },
-            ...(context.data?.categories ?? []).map((category) => ({ value: category.id, label: category.name })),
-          ]}
+        <CategoryFilter
+          categories={context.data?.categories ?? []}
+          value={categoryId}
+          onChange={setCategoryId}
+          extraOptions={[{ value: FAVORITES, label: t('pos.favorites') }]}
         />
         {(upsell.data ?? []).length > 0 ? (
           <div className="flex flex-wrap gap-2" aria-label={t('experience.assistantTitle')}>
@@ -712,18 +707,7 @@ export function PdvPage() {
           <div className="grid grid-cols-[repeat(auto-fill,minmax(9.25rem,1fr))] gap-2">
             {visible.map((item) => (
               <div key={item.variantId} className="flex min-w-0 items-start gap-1">
-                <button
-                  type="button"
-                  disabled={!session}
-                  onClick={() => void addProduct(item)}
-                  className="flex min-h-24 min-w-0 flex-1 flex-col gap-1 overflow-hidden rounded-lg border bg-card p-3 text-left hover:border-primary disabled:opacity-50"
-                >
-                  {item.thumbnailUrl ? (
-                    <img src={item.thumbnailUrl} alt="" className="mb-1 h-16 w-full rounded-lg object-cover" />
-                  ) : null}
-                  <span className="line-clamp-2 text-sm font-medium">{item.displayName}</span>
-                  <span className="text-lg font-semibold tabular-nums">{formatMoney(item.price)}</span>
-                </button>
+                <ProductTile item={item} disabled={!session} onSelect={(picked) => void addProduct(picked)} />
                 <Button
                   type="button"
                   size="icon"
@@ -817,7 +801,18 @@ export function PdvPage() {
           clearDraft()
         }}
       />
-      <AddonDialog draft={addonDraft} onClose={() => setAddonDraft(null)} onConfirm={confirmAddons} />
+      <AddonDialog
+        choice={addonDraft ? {
+          key: addonDraft.lineKey ?? addonDraft.item.variantId,
+          title: addonDraft.item.displayName,
+          groups: addonDraft.groups,
+          initialIds: addonDraft.initialIds,
+          editing: Boolean(addonDraft.lineKey),
+        } : null}
+        confirmLabel={t('pos.addToCart')}
+        onClose={() => setAddonDraft(null)}
+        onConfirm={(ids) => confirmAddons(ids)}
+      />
       <Dialog open={scanOpen} onOpenChange={setScanOpen}>
         <DialogContent sheetOnCompact aria-describedby={undefined}>
           <DialogHeader>
@@ -1034,80 +1029,6 @@ function CartPanel({
         <Button type="button" size="lg" variant="outline" disabled={disabled || !payable || pending} onClick={onSuspend}>{t('pos.suspend')}</Button>
       </div>
     </div>
-  )
-}
-
-function AddonDialog({
-  draft, onClose, onConfirm,
-}: {
-  draft: AddonDraft | null
-  onClose: () => void
-  onConfirm: (ids: string[]) => void
-}) {
-  return (
-    <Dialog open={Boolean(draft)} onOpenChange={(open) => { if (!open) onClose() }}>
-      <DialogContent sheetOnCompact className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
-        {draft ? (
-          <AddonForm key={`${draft.lineKey ?? draft.item.variantId}:${draft.initialIds.join(',')}`} draft={draft} onClose={onClose} onConfirm={onConfirm} />
-        ) : null}
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function AddonForm({
-  draft, onClose, onConfirm,
-}: {
-  draft: AddonDraft
-  onClose: () => void
-  onConfirm: (ids: string[]) => void
-}) {
-  const { t } = useTranslation()
-  const [ids, setIds] = React.useState(draft.initialIds)
-  const invalid = invalidAddonGroup(draft.groups, ids)
-  const toggle = (group: AddonGroup, optionId: string, checked: boolean) => {
-    setIds((current) => {
-      if (!checked) return current.filter((id) => id !== optionId)
-      const count = addonGroupCount(group, current)
-      if (count >= group.maxSelect) return current
-      return [...current, optionId]
-    })
-  }
-  return (
-    <>
-      <DialogHeader>
-        <DialogTitle>{draft.item.displayName}</DialogTitle>
-        <DialogDescription>{t('pos.addonsHint')}</DialogDescription>
-      </DialogHeader>
-      <div className="grid gap-4">
-        {draft.groups.map((group) => (
-          <fieldset key={group.id} className="grid gap-2">
-            <legend className="text-sm font-medium">{group.name}</legend>
-            <p className="text-xs text-muted-foreground">{t('pos.addonRange', { name: group.name, min: group.minSelect, max: group.maxSelect })}</p>
-            {group.options.map((option) => (
-              <label key={option.id} className="flex min-h-11 items-center gap-3 text-sm">
-                <Checkbox
-                  checked={ids.includes(option.id)}
-                  onCheckedChange={(checked) => toggle(group, option.id, checked === true)}
-                />
-                <span>{option.name} · {formatMoney(option.price)}</span>
-              </label>
-            ))}
-          </fieldset>
-        ))}
-        {invalid ? (
-          <p className="text-sm text-destructive" role="alert">
-            {t('pos.addonRange', { name: invalid.name, min: invalid.minSelect, max: invalid.maxSelect })}
-          </p>
-        ) : null}
-      </div>
-      <DialogFooter>
-        <Button type="button" variant="outline" onClick={onClose}>{t('common.cancel')}</Button>
-        <Button type="button" disabled={Boolean(invalid)} onClick={() => onConfirm(ids)}>
-          {draft.lineKey ? t('common.save') : t('pos.addToCart')}
-        </Button>
-      </DialogFooter>
-    </>
   )
 }
 

@@ -6,6 +6,7 @@ import com.slsmart.delivery.repository.DeliveryOrderRepository;
 import com.slsmart.finance.repository.AccountPayableRepository;
 import com.slsmart.finance.repository.AccountReceivableRepository;
 import com.slsmart.finance.repository.CommissionRepository;
+import com.slsmart.identity.repository.AppUserRepository;
 import com.slsmart.inventory.repository.StockBalanceRepository;
 import com.slsmart.reports.dto.ReportKind;
 import com.slsmart.reports.dto.ReportTable;
@@ -14,7 +15,11 @@ import com.slsmart.sales.repository.SaleRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -34,12 +39,13 @@ public class ReportService {
     private final DeliveryOrderRepository deliveries;
     private final CommissionRepository commissions;
     private final AuditLogRepository auditLogs;
+    private final AppUserRepository users;
 
     @SuppressWarnings("java:S107")
     public ReportService(SaleRepository sales, SaleItemReportRepository items, StockBalanceRepository balances,
                          CashSessionRepository sessions, AccountReceivableRepository receivables,
                          AccountPayableRepository payables, DeliveryOrderRepository deliveries,
-                         CommissionRepository commissions, AuditLogRepository auditLogs) {
+                         CommissionRepository commissions, AuditLogRepository auditLogs, AppUserRepository users) {
         this.sales = sales;
         this.items = items;
         this.balances = balances;
@@ -49,6 +55,7 @@ public class ReportService {
         this.deliveries = deliveries;
         this.commissions = commissions;
         this.auditLogs = auditLogs;
+        this.users = users;
     }
 
     @Transactional(readOnly = true)
@@ -66,6 +73,7 @@ public class ReportService {
             case AUDIT -> auditReport(scope, page);
             case MARGIN -> marginReport(scope, page);
             case ABC -> abcReport(scope, page);
+            case SERVICE_FEES -> serviceFeesReport(scope);
         };
     }
 
@@ -184,6 +192,26 @@ public class ReportService {
                         String.valueOf(row.getSaleId())))
                 .toList();
         return table(ReportKind.COMMISSIONS, scope, List.of("Operador", "Valor", "Status", "Venda"), rows);
+    }
+
+    /** Taxa de serviço por garçom (quem abriu a comanda); só relatório, sem rateio (D-124). */
+    private ReportTable serviceFeesReport(ReportScope scope) {
+        List<Object[]> raw = sales.serviceFeesByWaiter(scope.tenantId(), scope.storeId(), scope.from(), scope.to());
+        Set<UUID> ids = new HashSet<>();
+        raw.forEach(row -> {
+            if (row[0] != null) {
+                ids.add((UUID) row[0]);
+            }
+        });
+        Map<UUID, String> names = new HashMap<>();
+        users.findAllById(ids).forEach(user -> names.put(user.getId(), user.getFullName()));
+        List<List<String>> rows = raw.stream()
+                .map(row -> List.of(row[0] == null ? "Sem garçom (pedido pelo QR)" : names.getOrDefault((UUID) row[0],
+                                String.valueOf(row[0])),
+                        String.valueOf(row[1]), money((BigDecimal) row[2]), money((BigDecimal) row[3])))
+                .toList();
+        return table(ReportKind.SERVICE_FEES, scope,
+                List.of("Garçom", "Vendas", "Consumo", "Taxa de serviço"), rows);
     }
 
     private ReportTable auditReport(ReportScope scope, PageRequest page) {

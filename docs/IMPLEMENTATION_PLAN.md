@@ -16,6 +16,7 @@ Execução incremental por fases (ver `MASTER_SPEC.md` §17). Uma fase só inici
 | 9 | Administração SaaS | CONCLUÍDA |
 | 10 | Diferenciais | CONCLUÍDA |
 | 11 | Fiscal e lançamento | CONCLUÍDA |
+| 12 | Melhorias operacionais multissegmento | EM ANDAMENTO |
 
 ---
 
@@ -328,3 +329,52 @@ Ficha com lojas, usuários, uso e histórico administrativo; edição do cadastr
 - Emissão real NFC-e/SAT/NF-e: exige credencial, certificado e homologação SEFAZ (D-082).
 - Importação de XML de NF-e de compra: permanece futura.
 - Webhook de PSP: gateway manual da Fase 9.
+
+---
+
+## Fase 12 — Melhorias operacionais multissegmento
+
+**Escopo:** `prompts/fase-12-melhorias.md` (subfases 12.1 a 12.11, com as decisões do responsável marcadas como [DECIDIDO]).
+**Linha de base (2026-12-15):** `./mvnw verify` tinha 62 falhas em 304 testes, quase todas `429` do rate limit fixo. Corrigido em D-119; agora são 309 testes, todos passando.
+
+| # | Subtarefa | Status | Evidência |
+| --- | --- | --- | --- |
+| 12.0 | Linha de base dos testes | CONCLUÍDO | D-119: rate limit configurável, testes alinhados a D-102/D-112, correção do `500` em `/stock/alerts` |
+| 12.1 | Comanda mais rápida | CONCLUÍDO | D-120: `GET /pos/categories` (`PosServiceTest`, `CashPosIntegrationTest`); `ProductTile`, `CategoryFilter`, `AddonDialog` em PDV, comanda e quiosque; comanda com foto, categoria, complementos e observação; backend 311 testes, frontend 198 testes, lint/typecheck/build sem avisos |
+| 12.2 | Cliente vinculado à comanda | CONCLUÍDO | D-121: V20 `tab.customer_id`; `PUT /tabs/{id}/customer`, `customerId` na abertura, cliente da comanda no fechamento; `POST /customers/quick` com validação de CPF e telefone (`BrazilianDocumentsTest`, `CustomerServiceTest`, `TabServiceTest`, `DiningKitchenIntegrationTest`: garçom cadastra, vincula, fecha e a venda gera pontos); `CustomerLinkPicker` no salão e na comanda; backend 339 testes, frontend 201 testes |
+| 12.3 | Estações do KDS por produto | CONCLUÍDO | D-122: V21 `kitchen_station_code` em categoria e produto; `KitchenRoutingQuery` e ticket por estação em `openTickets` (`KitchenRoutingQueryTest`, `KitchenTicketServiceTest`, `KitchenStationServiceTest`, `CategoryServiceTest`, `DiningKitchenIntegrationTest`: prato só na Cozinha, drink só no Bar, "Todas" com os dois); tela `/cozinha/estacoes`; estação na categoria e no produto; filtro do KDS lembrado por aparelho e filtro no painel de TV; backend 349 testes, frontend 209 testes |
+| 12.4 | Voltar etapa no delivery | CONCLUÍDO | D-123: `POST /delivery/orders/{id}/step-back` com motivo; `DeliveryStatus.previousStep()` e `DeliveryOrder.stepBack` (sai do despacho limpando entregador e `dispatchedAt`); histórico e auditoria `DELIVERY_ORDER_STEPPED_BACK`, sem WhatsApp. `DeliveryOrderStepBackTest` (3 retornos, 5 bloqueios, motivo obrigatório, sem tocar cozinha/estoque/venda/fidelidade) e `delivery-page.test` (diálogo com motivo); backend 359 testes, frontend 210 testes |
+| 12.5 | Taxa de serviço (10% do garçom) | CONCLUÍDO | D-124: V22; configuração por loja (`/dining/service-fee`), isenção em categoria e produto, percentual gravado na comanda, remoção/reativação com motivo e auditoria, `sale.service_fee_amount` e `waiter_id`, caixa (`serviceFeeTotal`), DRE (`serviceFees`) e relatório `SERVICE_FEES` por garçom; fidelidade e comissão sem a taxa. `ServiceFeeIntegrationTest` (R$ 100 com R$ 20 isentos → R$ 8; sem motivo → 400; motivo na auditoria; venda, caixa, DRE e relatório), `TabServiceTest`, `ServiceFeeSettingsServiceTest`, `ServiceFeeEligibilityQueryTest`, `CustomerFinanceServiceTest`; frontend: pré-conta, cupom, remoção com motivo, configuração e isenção. Backend 368 testes, frontend 214 testes |
+| 12.6 | Mesa com várias comandas | CONCLUÍDO | D-125: V23 (sem unicidade de comanda aberta por mesa; FK com `store_id`); estado da mesa derivado das comandas; abrir comanda em mesa ocupada; mapa com quantidade e total; pré-conta e fechamento da mesa inteira (`/dining-tables/{id}/tabs`, `/check`, `/close`, uma venda por comanda); mover itens entre comandas; separar fica na mesma mesa; transferir para mesa ocupada; QR por nome do cliente, sem expor comandas. `TableMultipleTabsIntegrationTest` (duas comandas, fecha uma, fecha a mesa com a restante; 4 aberturas simultâneas; QR por nome), `TableBillingServiceTest`, `TabServiceTest`; frontend: diálogo da mesa, fechar mesa, nova comanda na mesa, mover itens, QR com nome obrigatório. Backend 377 testes, frontend 216 testes |
+| 12.7 | Estoque por composição | CONCLUÍDO | D-126: V24; unidade na ficha técnica com conversão (g/kg, ml/l, dz/un), embalagem de compra na variação e no pedido (recebimento converte quantidade e custo), `uCom` da NF-e, insumo no adicional, baixa somando todos os caminhos (correção do combo com insumo repetido), regra de falta por loja (`/stock/settings`, `stockWarnings`), atalhos "Sem X", Cardápio/Insumos e "Novo insumo". `StockCompositionIntegrationTest` (dose de 50 ml baixa 0,05 L; 2 cx de 12 a R$ 60 → 24 un a R$ 5,00; hambúrguer com bacon extra baixa ficha + bacon, cancela e devolve; WARN negativo com aviso; BLOCK recusa), `StockLedgerTest`, `CatalogPosQueryTest`, `UnitConversionTest`; frontend: unidade na ficha, embalagem, insumo do adicional, compra em embalagem, regras de estoque, aviso pós-venda, "Sem X" |
+| 12.8 | Fornecedor do produto e reposição | CONCLUÍDO | D-127: V25 `variant_supplier`; `/stock/variants/{id}/suppliers`; último custo e vínculo no recebimento; reposição com fornecedor preferido; `POST /purchase-orders/replenishment` (rascunho por fornecedor, caixas inteiras, sem duplicar item em pedido aberto); correção da busca de fornecedores sem texto. `ReplenishmentIntegrationTest`, `VariantSupplierServiceTest`, `InsightServiceTest`; frontend: fornecedor na reposição, gerar pedidos, diálogo de fornecedores da variação. Pendente de decisão do usuário: estoque máximo, dias de cobertura, envio ao fornecedor por WhatsApp |
+| 12.9 | Resumo do fechamento do dia no WhatsApp | CONCLUÍDO | D-128: V26; `/api/v1/daily-summary` (destinatários com consentimento, prévia, enviar agora, envios); envio automático idempotente ao fechar o último caixa; modelos financeiro/estoque/operação; correção dos ouvintes pós-commit do WhatsApp (delivery). `DailySummaryIntegrationTest`, `DailySummaryComposerTest`, `AfterCommitScopeTest`; frontend `/resumo-do-dia`. Pendente: teste de ponta a ponta do aviso de delivery |
+| 12.10 | Link do modo totem | CONCLUÍDO | D-129 (atualiza D-075): V27 `kiosk_device` (só o SHA-256 do token) e tipo de comanda `KIOSK`; `/api/v1/kiosk/devices` (gerar, listar, revogar; auditoria) e `/api/v1/public/kiosk/{token}` (cardápio e pedido, sem login, sob o rate limit público); pedido vira comanda `KIOSK` enviada à cozinha por estação e paga no caixa. `KioskDeviceIntegrationTest`; frontend `/totens` e `/totem/:token` |
+| 12.11 | Nota fiscal real | BLOQUEADO | Depende do usuário: emissor (Focus NFe, PlugNotas, NFE.io ou outro), ambiente de homologação e credenciais (fora do repositório), certificado A1 e CSC por loja, regime tributário. Nada foi codificado; o `FiscalProvider` segue com o mock em dev/test e NFC-e/SAT/NF-e recusam emissão (D-082) |
+
+
+### Pendência conhecida — cobertura JaCoCo (autorizada em 2026-12-15)
+
+O `verify` passa nos testes, mas falha no `jacoco:check` (≥ 70% de linhas por classe de `service`). A dívida é anterior à Fase 12: Fase 6 entregue sem testes e ondas 2 a 4 (D-101, D-102). O responsável autorizou seguir com a Fase 12 e manter a pendência registrada, sem reduzir o limite.
+
+| Classe | Cobertura de linhas |
+| --- | --- |
+| `delivery.service.DeliveryOrderService` (+ `PricedCart`) | 13% (0%) |
+| `delivery.service.DeliverySettingsService` | 34% |
+| `whatsapp.service.NotificationService` | 21% |
+| `whatsapp.service.DeliveryNotifyEvent` | 0% |
+| `whatsapp.service.ConfiguredWhatsAppGateway` | 38% |
+| `whatsapp.service.NotificationDispatchService` | 40% |
+| `billing.service.BillingWebhookService` | 44% |
+| `tenant.service.WebhookAuthenticator` (+ `Kind`) | 23% (0%) |
+| `experience.service.PushDispatchService` | 12% |
+| `marketplace.service.MarketplaceIngestService` | 16% |
+| `inventory.service.PurchaseXmlImportService` | 42% |
+| `inventory.service.SupplierService.SupplierName` | 0% |
+| `reports.service.ReportService` | 56% |
+
+Toda classe de serviço criada ou alterada na Fase 12 deve atingir 70% por conta própria.
+
+### Pendência conhecida — testes instáveis da área da plataforma
+
+`platform-dashboard-page.test.tsx` e `platform-tenants-page.test.tsx` falham de vez em quando na suíte completa e passam isoladamente. Não é tempo esgotado (a espera global já é de 10 s): o `findBy` encontra o elemento e um novo render o remove do DOM antes da asserção. Investigar o render duplicado das telas da plataforma; não alterar as asserções para esconder o problema. Na validação da 12.5 falharam em 2 de 2 rodadas completas (1 ou 2 testes por rodada) e passaram 11/11 isolados: a frequência está aumentando.

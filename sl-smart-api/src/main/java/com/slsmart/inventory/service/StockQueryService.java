@@ -56,7 +56,7 @@ public class StockQueryService {
         UUID storeId = StoreContext.requireStoreId();
         Pageable page = Pageables.sanitize(pageable, Map.of(), Sort.unsorted());
         if (alertsOnly) {
-            Page<StockBalance> low = balances.lowStock(storeId, blankToNull(search), page);
+            Page<StockBalance> low = balances.lowStock(storeId, likePattern(search), page);
             return new PageResponse<>(balancesOf(storeId, low.getContent()), low.getNumber(), low.getSize(),
                     low.getTotalElements(), low.getTotalPages());
         }
@@ -118,8 +118,9 @@ public class StockQueryService {
                 .toList());
     }
 
-    private static String blankToNull(String search) {
-        return search == null || search.isBlank() ? null : search.trim();
+    /** Padrão {@code %termo%} em minúsculas: aplicar {@code lower} num parâmetro nulo quebra no PostgreSQL. */
+    static String likePattern(String search) {
+        return search == null || search.isBlank() ? null : "%" + search.trim().toLowerCase(java.util.Locale.ROOT) + "%";
     }
 
     Map<UUID, String> names(Set<UUID> variantIds) {

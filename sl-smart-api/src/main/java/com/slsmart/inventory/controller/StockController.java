@@ -5,8 +5,11 @@ import com.slsmart.inventory.dto.BalanceResponse;
 import com.slsmart.inventory.dto.MovementRequest;
 import com.slsmart.inventory.dto.MovementResponse;
 import com.slsmart.inventory.dto.StockAlertResponse;
+import com.slsmart.inventory.dto.StockSettingsRequest;
+import com.slsmart.inventory.dto.StockSettingsResponse;
 import com.slsmart.inventory.service.StockMovementService;
 import com.slsmart.inventory.service.StockQueryService;
+import com.slsmart.inventory.service.StockSettingsService;
 import com.slsmart.shared.web.PageResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -20,6 +23,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -32,8 +36,10 @@ public class StockController {
 
     private final StockQueryService queries;
     private final StockMovementService movements;
+    private final StockSettingsService settings;
 
-    public StockController(StockQueryService queries, StockMovementService movements) {
+    public StockController(StockQueryService queries, StockMovementService movements, StockSettingsService settings) {
+        this.settings = settings;
         this.queries = queries;
         this.movements = movements;
     }
@@ -70,5 +76,19 @@ public class StockController {
     public ResponseEntity<MovementResponse> move(@Valid @RequestBody MovementRequest request) {
         MovementResponse created = movements.create(request);
         return ResponseEntity.created(URI.create("/api/v1/stock/movements/" + created.id())).body(created);
+    }
+
+    @GetMapping("/settings")
+    @PreAuthorize("hasAuthority('INVENTORY_VIEW')")
+    @Operation(summary = "Regra da loja para venda com insumo insuficiente")
+    public StockSettingsResponse settings() {
+        return settings.get();
+    }
+
+    @PutMapping("/settings")
+    @PreAuthorize("hasAuthority('SETTINGS_MANAGE')")
+    @Operation(summary = "Alterar a regra de insumo insuficiente (avisar, bloquear ou ignorar)")
+    public StockSettingsResponse updateSettings(@Valid @RequestBody StockSettingsRequest request) {
+        return settings.update(request);
     }
 }

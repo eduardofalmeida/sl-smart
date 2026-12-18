@@ -60,7 +60,7 @@ class IdempotencyServiceTest {
         String key = service.requireKey("sale-key-01");
         SaleResponse body = new SaleResponse(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), null, "V-1",
                 SaleStatus.COMPLETED, UUID.randomUUID(), null, null, null, BigDecimal.TEN, BigDecimal.ZERO, BigDecimal.ZERO,
-                BigDecimal.TEN, BigDecimal.ZERO, true, null, null, List.of(), List.of(),
+                BigDecimal.ZERO, null, BigDecimal.TEN, BigDecimal.ZERO, true, null, null, null, List.of(), List.of(),
                 Instant.parse("2026-10-30T15:00:00Z"), Instant.parse("2026-10-30T15:00:00Z"), 0L);
         String stored = json.writeValueAsString(body);
         when(repository.findByTenantIdAndKey(tenantId, key)).thenReturn(Optional.of(

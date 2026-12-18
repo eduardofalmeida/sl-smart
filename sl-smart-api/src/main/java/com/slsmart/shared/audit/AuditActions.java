@@ -103,6 +103,19 @@ public final class AuditActions {
     public static final String TAB_CLOSED = "TAB_CLOSED";
     public static final String TAB_CANCELLED = "TAB_CANCELLED";
     public static final String TAB_TRANSFERRED = "TAB_TRANSFERRED";
+    public static final String TAB_CUSTOMER_CHANGED = "TAB_CUSTOMER_CHANGED";
+    public static final String TAB_ITEMS_MOVED = "TAB_ITEMS_MOVED";
+    public static final String STOCK_SETTINGS_UPDATED = "STOCK_SETTINGS_UPDATED";
+    public static final String VARIANT_SUPPLIERS_UPDATED = "VARIANT_SUPPLIERS_UPDATED";
+    public static final String REPLENISHMENT_DRAFTS_CREATED = "REPLENISHMENT_DRAFTS_CREATED";
+    public static final String DAILY_SUMMARY_RECIPIENT_SAVED = "DAILY_SUMMARY_RECIPIENT_SAVED";
+    public static final String DAILY_SUMMARY_RECIPIENT_DELETED = "DAILY_SUMMARY_RECIPIENT_DELETED";
+    public static final String DAILY_SUMMARY_SENT = "DAILY_SUMMARY_SENT";
+    public static final String KIOSK_DEVICE_CREATED = "KIOSK_DEVICE_CREATED";
+    public static final String KIOSK_DEVICE_REVOKED = "KIOSK_DEVICE_REVOKED";
+    public static final String DINING_TABLE_CLOSED = "DINING_TABLE_CLOSED";
+    public static final String TAB_SERVICE_FEE_CHANGED = "TAB_SERVICE_FEE_CHANGED";
+    public static final String SERVICE_FEE_SETTINGS_UPDATED = "SERVICE_FEE_SETTINGS_UPDATED";
     public static final String KITCHEN_STATION_CREATED = "KITCHEN_STATION_CREATED";
     public static final String KITCHEN_STATION_UPDATED = "KITCHEN_STATION_UPDATED";
     public static final String KITCHEN_STATION_ACTIVATED = "KITCHEN_STATION_ACTIVATED";
@@ -114,6 +127,7 @@ public final class AuditActions {
     public static final String DELIVERY_ORDER_DISPATCHED = "DELIVERY_ORDER_DISPATCHED";
     public static final String DELIVERY_ORDER_DELIVERED = "DELIVERY_ORDER_DELIVERED";
     public static final String DELIVERY_ORDER_CANCELLED = "DELIVERY_ORDER_CANCELLED";
+    public static final String DELIVERY_ORDER_STEPPED_BACK = "DELIVERY_ORDER_STEPPED_BACK";
 
     public static final String CUSTOMER_CREATED = "CUSTOMER_CREATED";
     public static final String CUSTOMER_UPDATED = "CUSTOMER_UPDATED";

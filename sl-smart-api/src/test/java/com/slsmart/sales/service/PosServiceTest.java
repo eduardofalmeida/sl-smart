@@ -80,6 +80,25 @@ class PosServiceTest {
     }
 
     @Test
+    void categoriesListOnlyActiveOnesInRegistrationOrder() {
+        com.slsmart.catalog.domain.Category drinks =
+                new com.slsmart.catalog.domain.Category(tenantId, null, "Bebidas", null, 0);
+        com.slsmart.catalog.domain.Category beers =
+                new com.slsmart.catalog.domain.Category(tenantId, UUID.randomUUID(), "Cervejas", null, 1);
+        com.slsmart.catalog.domain.Category retired =
+                new com.slsmart.catalog.domain.Category(tenantId, null, "Antiga", null, 2);
+        retired.deactivate();
+        when(categories.findAllByTenantId(tenantId, Sort.by("sortOrder", "name")))
+                .thenReturn(List.of(drinks, beers, retired));
+
+        var result = service.categories();
+
+        assertThat(result).extracting(com.slsmart.sales.dto.PosContextResponse.Category::name)
+                .containsExactly("Bebidas", "Cervejas");
+        assertThat(result.get(1).parentId()).isEqualTo(beers.getParentId());
+    }
+
+    @Test
     void itemAndFavorites() {
         var product = new com.slsmart.catalog.domain.Product(tenantId, com.slsmart.catalog.domain.ProductType.STANDARD,
                 new com.slsmart.catalog.domain.ProductDetails(UUID.randomUUID(), "Pilsen", null,

@@ -24,6 +24,7 @@ export function TableQrPage() {
   const { token = '' } = useParams()
   const [guestName, setGuestName] = React.useState('')
   const [cart, setCart] = React.useState<CartLine[]>([])
+  const [tabNumber, setTabNumber] = React.useState<string | null>(null)
   const table = useQuery({ queryKey: experienceKeys.table(token), queryFn: () => experienceApi.publicTable(token) })
 
   const add = (item: StoreItem) => {
@@ -39,12 +40,13 @@ export function TableQrPage() {
   const idempotencyKey = React.useRef(crypto.randomUUID())
   const order = useMutation({
     mutationFn: () => experienceApi.publicOrder(token, {
-      guestName: guestName || undefined,
+      guestName: guestName.trim(),
       items: cart.map((line) => ({ variantId: line.variantId, quantity: String(line.quantity) })),
     }, idempotencyKey.current),
     onSuccess: (tab) => {
       idempotencyKey.current = crypto.randomUUID()
       setCart([])
+      setTabNumber(tab.number)
       toast.success(t('experience.orderSent', { number: tab.number }))
     },
     onError: (error) => toastApiError(error),
@@ -57,7 +59,7 @@ export function TableQrPage() {
       <header className="rounded-lg border bg-card p-4">
         <p className="text-sm text-muted-foreground">{table.data?.storeName}</p>
         <h1 className="text-2xl font-semibold tracking-tight">{table.data?.tableName ?? t('experience.tableMenu')}</h1>
-        {table.data?.openTabNumber ? <p className="text-sm">{t('experience.tabNumber', { number: table.data.openTabNumber })}</p> : null}
+        {tabNumber ? <p className="text-sm">{t('experience.tabNumber', { number: tabNumber })}</p> : null}
       </header>
       <div className="grid gap-2">
         {(table.data?.menu ?? []).map((item) => (
@@ -83,9 +85,17 @@ export function TableQrPage() {
         )}
         <div className="mt-3 grid gap-1.5">
           <Label htmlFor="guest">{t('experience.yourName')}</Label>
-          <Input id="guest" value={guestName} onChange={(event) => setGuestName(event.target.value)} />
+          <Input
+            id="guest"
+            value={guestName}
+            required
+            maxLength={120}
+            aria-describedby="guest-hint"
+            onChange={(event) => setGuestName(event.target.value)}
+          />
+          <p id="guest-hint" className="text-xs text-muted-foreground">{t('experience.yourNameHint')}</p>
         </div>
-        <Button className="mt-3" disabled={!cart.length || order.isPending} onClick={() => order.mutate()}>
+        <Button className="mt-3" disabled={!cart.length || !guestName.trim() || order.isPending} onClick={() => order.mutate()}>
           {t('experience.sendOrder')}
         </Button>
       </section>

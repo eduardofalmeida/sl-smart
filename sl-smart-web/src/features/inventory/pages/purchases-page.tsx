@@ -139,7 +139,13 @@ export function PurchasesPage() {
                             return
                           }
                           setXmlFile(file)
-                          setXmlPreview({ message: preview.message, accessKey: preview.accessKey })
+                          const packaged = preview.items.filter((item) => item.packaged).length
+                          setXmlPreview({
+                            message: packaged
+                              ? `${preview.message} ${t('inventory.purchases.xmlPackaged', { count: packaged })}`
+                              : preview.message,
+                            accessKey: preview.accessKey,
+                          })
                         })
                         .catch((error: unknown) => toastApiError(error))
                     }}
@@ -225,7 +231,17 @@ export function PurchasesPage() {
         lines={(detail?.items ?? []).map((item) => ({
           id: item.id,
           title: item.displayName || item.variantId,
-          detail: `${formatQuantity(item.quantity)} · ${formatMoney(item.unitCost)} · ${t('inventory.purchases.receivedQty')} ${formatQuantity(item.receivedQuantity)}`,
+          detail: [
+            item.purchaseUnit
+              ? t('inventory.purchases.packagedLine', {
+                  quantity: formatQuantity(item.quantity),
+                  unit: t(`catalog.units.${item.purchaseUnit}`).toLowerCase(),
+                  factor: formatQuantity(item.purchaseFactor ?? '1'),
+                })
+              : formatQuantity(item.quantity),
+            formatMoney(item.unitCost),
+            `${t('inventory.purchases.receivedQty')} ${formatQuantity(item.receivedQuantity)}`,
+          ].join(' · '),
         }))}
       />
       <ConfirmDialog

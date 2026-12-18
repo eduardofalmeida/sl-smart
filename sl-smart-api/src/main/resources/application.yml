@@ -96,6 +96,11 @@ slsmart:
     login:
       max-failed-attempts: 5
       lock-duration: 15m
+    # Limites por IP e por minuto do PublicRateLimitFilter (complementam o limit_req do Nginx).
+    rate-limit:
+      public-per-minute: ${SLSMART_RATE_LIMIT_PUBLIC:120}
+      auth-per-minute: ${SLSMART_RATE_LIMIT_AUTH:20}
+      phone-per-minute: ${SLSMART_RATE_LIMIT_PHONE:10}
     bootstrap-admin:
       email: ${SLSMART_BOOTSTRAP_ADMIN_EMAIL:}
       password: ${SLSMART_BOOTSTRAP_ADMIN_PASSWORD:}

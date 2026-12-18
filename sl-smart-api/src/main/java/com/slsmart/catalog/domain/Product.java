@@ -72,6 +72,12 @@ public class Product extends AuditableEntity {
     @Column(name = "send_to_kitchen", nullable = false)
     private boolean sendToKitchen;
 
+    @Column(name = "kitchen_station_code")
+    private String kitchenStationCode;
+
+    @Column(name = "service_fee_exempt", nullable = false)
+    private boolean serviceFeeExempt;
+
     private String ncm;
 
     private String cest;
@@ -119,6 +125,8 @@ public class Product extends AuditableEntity {
         this.minStock = details.minStock();
         this.ageRestricted = details.ageRestricted();
         this.sendToKitchen = details.sendToKitchen();
+        this.kitchenStationCode = details.kitchenStationCode();
+        this.serviceFeeExempt = details.serviceFeeExempt();
         this.ncm = details.ncm();
         this.cest = details.cest();
         this.cfop = details.cfop();

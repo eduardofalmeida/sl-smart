@@ -16,6 +16,8 @@ import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHea
 import { useAuthorization } from '@/features/auth/hooks/use-current-user'
 import { PERMISSIONS } from '@/features/auth/types'
 import { auditApi } from '@/features/audit/api/audit-api'
+import { KitchenStationField } from '@/features/dining/components/kitchen-station-field'
+import { stationFormValue, stationPayload } from '@/features/dining/components/kitchen-station-value'
 import { inventoryApi } from '@/features/inventory/api/inventory-api'
 import { refreshSellableCatalog } from '@/features/pos/api/pos-api'
 import { emptyToUndefined, formatDateTime, formatMoney, maskDecimal, MONEY_PATTERN, moneyInput, parseDecimal, QUANTITY_PATTERN } from '@/lib/format'
@@ -32,6 +34,7 @@ import {
   type ProductType,
 } from '../api/catalog-api'
 import { splitTokens } from '../tokens'
+import { compatibleUnits, NO_PACKAGING, PURCHASE_UNITS } from '../units'
 import { InlineCategoryCreate } from './inline-category-create'
 import { PendingProductImages, ProductImages } from './product-images'
 import { VariantPicker } from './variant-picker'
@@ -40,6 +43,9 @@ interface RecipeRow {
   ingredientVariantId: string
   ingredientName: string
   quantity: string
+  /** Unidade do insumo (a do estoque) e a unidade em que a quantidade foi digitada. */
+  unit: string
+  inputUnit: string
 }
 
 interface VariantRow {
@@ -52,6 +58,8 @@ interface VariantRow {
   active: boolean
   barcodes: string
   recipe: RecipeRow[]
+  purchaseUnit: string
+  purchaseFactor: string
 }
 
 interface ComboRow {
@@ -71,6 +79,8 @@ interface ProductForm {
   minStock: string
   ageRestricted: boolean
   sendToKitchen: boolean
+  kitchenStationCode: string
+  serviceFeeExempt: boolean
   ncm: string
   cest: string
   cfop: string
@@ -91,6 +101,8 @@ const FIELDS = [
   'minStock',
   'ageRestricted',
   'sendToKitchen',
+  'kitchenStationCode',
+  'serviceFeeExempt',
   'ncm',
   'cest',
   'cfop',
@@ -101,10 +113,25 @@ const FIELDS = [
 ] as const
 
 function emptyVariant(): VariantRow {
-  return { name: '', code: '', salePrice: '', costPrice: '', onHand: '', active: true, barcodes: '', recipe: [] }
+  return {
+    name: '',
+    code: '',
+    salePrice: '',
+    costPrice: '',
+    onHand: '',
+    active: true,
+    barcodes: '',
+    recipe: [],
+    purchaseUnit: NO_PACKAGING,
+    purchaseFactor: '',
+  }
 }
 
-function toForm(product: Product | undefined): ProductForm {
+function toForm(product: Product | undefined, ingredient = false): ProductForm {
+  if (!product && ingredient) {
+    // Insumo (D-126): não aparece no cardápio e controla estoque desde o cadastro.
+    return { ...toForm(undefined), sellable: false, trackStock: true }
+  }
   return {
     categoryId: product?.categoryId ?? '',
     name: product?.name ?? '',
@@ -116,6 +143,8 @@ function toForm(product: Product | undefined): ProductForm {
     minStock: moneyInput(product?.minStock),
     ageRestricted: product?.ageRestricted ?? false,
     sendToKitchen: product?.sendToKitchen ?? false,
+    kitchenStationCode: stationFormValue(product?.kitchenStationCode),
+    serviceFeeExempt: product?.serviceFeeExempt ?? false,
     ncm: product?.ncm ?? '',
     cest: product?.cest ?? '',
     cfop: product?.cfop ?? '',
@@ -132,8 +161,12 @@ function toForm(product: Product | undefined): ProductForm {
       recipe: variant.recipe.map((item) => ({
         ingredientVariantId: item.ingredientVariantId,
         ingredientName: item.ingredientName ?? item.ingredientVariantId,
-        quantity: moneyInput(item.quantity),
+        quantity: moneyInput(item.inputQuantity ?? item.quantity),
+        unit: item.unit ?? '',
+        inputUnit: item.inputUnit ?? item.unit ?? '',
       })),
+      purchaseUnit: variant.purchaseUnit ?? NO_PACKAGING,
+      purchaseFactor: moneyInput(variant.purchaseFactor),
     })) ?? [emptyVariant()],
     comboItems:
       product?.comboItems.map((item) => ({
@@ -158,6 +191,8 @@ function toPayload(values: ProductForm, product?: Product): ProductPayload {
     minStock: values.trackStock && !combo ? parseDecimal(values.minStock) : undefined,
     ageRestricted: values.ageRestricted,
     sendToKitchen: values.sendToKitchen,
+    kitchenStationCode: values.sendToKitchen ? stationPayload(values.kitchenStationCode) : undefined,
+    serviceFeeExempt: values.serviceFeeExempt,
     ncm: emptyToUndefined(values.ncm),
     cest: emptyToUndefined(values.cest),
     cfop: emptyToUndefined(values.cfop),
@@ -174,7 +209,12 @@ function toPayload(values: ProductForm, product?: Product): ProductPayload {
         ? undefined
         : variant.recipe
             .filter((item) => item.ingredientVariantId)
-            .map((item) => ({ ingredientVariantId: item.ingredientVariantId, quantity: parseDecimal(item.quantity) ?? '1' })),
+            .map((item) => ({
+              ingredientVariantId: item.ingredientVariantId,
+              quantity: parseDecimal(item.quantity) ?? '1',
+              unit: item.inputUnit && item.inputUnit !== item.unit ? (item.inputUnit as MeasureUnit) : undefined,
+            })),
+      ...packagingPayload(variant, values.trackStock && !combo),
     })),
     comboItems: combo
       ? values.comboItems.map((item) => ({ variantId: item.variantId, quantity: parseDecimal(item.quantity) ?? '1' }))
@@ -182,6 +222,12 @@ function toPayload(values: ProductForm, product?: Product): ProductPayload {
     addonGroupIds: values.sellable && !combo ? values.addonGroupIds : [],
     version: product?.version,
   }
+}
+
+function packagingPayload(variant: VariantRow, tracked: boolean): { purchaseUnit?: MeasureUnit; purchaseFactor?: string } {
+  const factor = parseDecimal(variant.purchaseFactor)
+  if (!tracked || variant.purchaseUnit === NO_PACKAGING || !factor) return {}
+  return { purchaseUnit: variant.purchaseUnit as MeasureUnit, purchaseFactor: factor }
 }
 
 function hasOnHand(values: ProductForm): boolean {
@@ -247,11 +293,13 @@ async function syncOnHand(saved: Product, values: ProductForm) {
 
 function ProductFormContent({
   product,
+  ingredient = false,
   categories,
   onDone,
   onCreated,
 }: {
   product?: Product
+  ingredient?: boolean
   categories: Category[]
   onDone: () => void
   onCreated: (product: Product) => void
@@ -281,6 +329,8 @@ function ProductFormContent({
       minStock: z.string(),
       ageRestricted: z.boolean(),
       sendToKitchen: z.boolean(),
+      kitchenStationCode: z.string(),
+      serviceFeeExempt: z.boolean(),
       ncm: z.string(),
       cest: z.string(),
       cfop: z.string(),
@@ -301,8 +351,14 @@ function ProductFormContent({
                 ingredientVariantId: z.string(),
                 ingredientName: z.string(),
                 quantity: z.string().regex(QUANTITY_PATTERN, t('catalog.validation.quantity')),
+                unit: z.string(),
+                inputUnit: z.string(),
               }),
             ),
+            purchaseUnit: z.string(),
+            purchaseFactor: z
+              .string()
+              .refine((value) => value.trim() === '' || QUANTITY_PATTERN.test(value), t('catalog.validation.quantity')),
           }),
         )
         .min(1),
@@ -331,7 +387,7 @@ function ProductFormContent({
       }
     })
 
-  const form = useForm<ProductForm>({ resolver: zodResolver(schema), defaultValues: toForm(product) })
+  const form = useForm<ProductForm>({ resolver: zodResolver(schema), defaultValues: toForm(product, ingredient) })
 
   React.useEffect(() => {
     if (!product || !balances.data) return
@@ -346,6 +402,7 @@ function ProductFormContent({
   const type = useWatch({ control: form.control, name: 'type' })
   const sellable = useWatch({ control: form.control, name: 'sellable' })
   const trackStock = useWatch({ control: form.control, name: 'trackStock' })
+  const sendsToKitchen = useWatch({ control: form.control, name: 'sendToKitchen' })
   const combo = type === 'COMBO'
 
   const save = useMutation({
@@ -452,7 +509,20 @@ function ProductFormContent({
             {!combo && <CheckboxField name="trackStock" label={t('catalog.products.trackStock')} />}
             <CheckboxField name="ageRestricted" label={t('catalog.products.ageRestricted')} />
             <CheckboxField name="sendToKitchen" label={t('catalog.products.sendToKitchen')} />
+            <CheckboxField
+              name="serviceFeeExempt"
+              label={t('dining.serviceFee.exempt')}
+              description={t('dining.serviceFee.productExemptHint')}
+            />
           </div>
+          {sendsToKitchen ? (
+            <KitchenStationField
+              name="kitchenStationCode"
+              label={t('kitchen.stationField')}
+              inheritLabel={t('kitchen.productInherit')}
+              current={product?.kitchenStationCode}
+            />
+          ) : null}
           </section>
           {!combo && (
             <section className="grid gap-3">
@@ -580,6 +650,8 @@ function VariantFields({
   const { t } = useTranslation()
   const form = useFormContext<ProductForm>()
   const recipe = useFieldArray({ control: form.control, name: `variants.${index}.recipe` })
+  const tracked = useWatch({ control: form.control, name: 'trackStock' })
+  const purchaseUnit = useWatch({ control: form.control, name: `variants.${index}.purchaseUnit` })
   const variantId = form.watch(`variants.${index}.id`)
   const saved = product?.variants.find((variant) => variant.id === variantId)
 
@@ -623,6 +695,26 @@ function VariantFields({
           </Button>
         )}
       </div>
+      {!combo && tracked && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <SelectField
+            name={`variants.${index}.purchaseUnit`}
+            label={t('catalog.products.purchaseUnit')}
+            description={t('catalog.products.purchaseUnitHint')}
+            options={[
+              { value: NO_PACKAGING, label: t('catalog.products.noPackaging') },
+              ...PURCHASE_UNITS.map((unit) => ({ value: unit, label: t(`catalog.units.${unit}`) })),
+            ]}
+          />
+          {purchaseUnit !== NO_PACKAGING && (
+            <TextField
+              name={`variants.${index}.purchaseFactor`}
+              label={t('catalog.products.purchaseFactor', { unit: t(`catalog.units.${purchaseUnit}`).toLowerCase() })}
+              mask="quantity"
+            />
+          )}
+        </div>
+      )}
       {!combo && (
         <div className="grid gap-2">
           <h4 className="text-xs font-medium text-muted-foreground">{t('catalog.products.recipe')}</h4>
@@ -635,6 +727,8 @@ function VariantFields({
                 ingredientVariantId: option.variantId,
                 ingredientName: option.displayName,
                 quantity: '1',
+                unit: option.unit,
+                inputUnit: option.unit,
               })
             }
           />
@@ -642,6 +736,7 @@ function VariantFields({
             <div key={field.id} className="flex items-end gap-3">
               <p className="flex-1 text-sm">{form.getValues(`variants.${index}.recipe.${recipeIndex}.ingredientName`)}</p>
               <TextField name={`variants.${index}.recipe.${recipeIndex}.quantity`} label={t('catalog.quantity')} mask="quantity" className="w-28" />
+              <RecipeUnitField name={`variants.${index}.recipe.${recipeIndex}.inputUnit`} unit={field.unit} />
               <Button type="button" variant="ghost" size="icon-sm" onClick={() => recipe.remove(recipeIndex)} aria-label={t('common.remove')}>
                 <Trash2 aria-hidden="true" />
               </Button>
@@ -650,6 +745,23 @@ function VariantFields({
         </div>
       )}
     </div>
+  )
+}
+
+/** Unidade da quantidade da ficha técnica: 50 ml de uma garrafa em litros, 150 g de carne em kg (D-126). */
+function RecipeUnitField({ name, unit }: { name: `variants.${number}.recipe.${number}.inputUnit`; unit: string }) {
+  const { t } = useTranslation()
+  const units = compatibleUnits(unit as MeasureUnit)
+  if (units.length < 2) {
+    return unit ? <p className="pb-2 text-sm text-muted-foreground">{unit.toLowerCase()}</p> : null
+  }
+  return (
+    <SelectField
+      name={name}
+      label={t('catalog.unit')}
+      className="w-28"
+      options={units.map((value) => ({ value, label: value.toLowerCase() }))}
+    />
   )
 }
 
@@ -690,6 +802,7 @@ export function ProductFormSheet({
   loading = false,
   onOpenChange,
   product,
+  ingredient = false,
   categories,
   onCreated,
 }: {
@@ -697,6 +810,8 @@ export function ProductFormSheet({
   loading?: boolean
   onOpenChange: (open: boolean) => void
   product?: Product
+  /** Cadastro de insumo: já vem como não vendável e com controle de estoque. */
+  ingredient?: boolean
   categories: Category[]
   onCreated: (product: Product) => void
 }) {
@@ -705,7 +820,13 @@ export function ProductFormSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" size="3xl" closeLabel={t('common.close')}>
         <SheetHeader>
-          <SheetTitle>{product || loading ? t('catalog.products.editTitle') : t('catalog.products.createTitle')}</SheetTitle>
+          <SheetTitle>
+            {product || loading
+              ? t('catalog.products.editTitle')
+              : ingredient
+                ? t('catalog.products.createIngredientTitle')
+                : t('catalog.products.createTitle')}
+          </SheetTitle>
           <SheetDescription>{t('catalog.products.formDescription')}</SheetDescription>
         </SheetHeader>
         {open && loading ? (
@@ -715,8 +836,9 @@ export function ProductFormSheet({
         ) : null}
         {open && !loading ? (
           <ProductFormContent
-            key={product?.id ?? 'new'}
+            key={product?.id ?? (ingredient ? 'new-ingredient' : 'new')}
             product={product}
+            ingredient={ingredient}
             categories={categories}
             onDone={() => onOpenChange(false)}
             onCreated={onCreated}

@@ -19,8 +19,8 @@ import com.slsmart.shared.tenant.StoreContext;
 import com.slsmart.shared.tenant.TenantContext;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -37,6 +37,8 @@ public class CatalogPosQuery {
 
     public record StockImpact(UUID variantId, BigDecimal quantity) {
     }
+
+    private static final int MAX_DEPTH = 4;
 
     public record PricedLine(StoreItem item, ProductVariant variant, List<AddonGroup> groups) {
     }
@@ -89,6 +91,19 @@ public class CatalogPosQuery {
         return new PricedLine(priced.getFirst(), variant, groups);
     }
 
+    /** Nomes dos ingredientes da ficha técnica, na ordem cadastrada (atalhos "Sem X", D-126). */
+    @Transactional(readOnly = true)
+    public List<String> ingredientNames(ProductVariant variant) {
+        List<UUID> ids = variant.getRecipe().stream().map(RecipeItem::getIngredientVariantId).toList();
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        Map<UUID, String> names = new HashMap<>();
+        variants.findRefs(TenantContext.requireTenantId(), ids)
+                .forEach(ref -> names.put(ref.variantId(), ref.productName()));
+        return ids.stream().map(names::get).filter(java.util.Objects::nonNull).distinct().toList();
+    }
+
     @Transactional(readOnly = true)
     public List<AddonGroupResponse> addonGroupsOf(Product product) {
         List<UUID> ids = product.addonGroupIds();
@@ -102,7 +117,7 @@ public class CatalogPosQuery {
         for (UUID id : ids) {
             AddonGroup group = byId.get(id);
             if (group != null && group.isActive()) {
-                result.add(mapper.toAddonGroupResponse(group, 0));
+                result.add(mapper.toAddonGroupResponse(group, 0).withoutIngredients());
             }
         }
         return result;
@@ -119,30 +134,27 @@ public class CatalogPosQuery {
 
     @Transactional(readOnly = true)
     public List<StockImpact> stockImpacts(UUID variantId, BigDecimal quantity) {
+        return stockImpacts(variantId, quantity, List.of());
+    }
+
+    /**
+     * Insumos baixados pela venda de {@code quantity} unidades: o próprio item (se controla estoque), a ficha
+     * técnica, os componentes do combo e os insumos dos adicionais escolhidos (D-126). O mesmo insumo vindo
+     * por caminhos diferentes soma as quantidades.
+     */
+    @Transactional(readOnly = true)
+    public List<StockImpact> stockImpacts(UUID variantId, BigDecimal quantity, Collection<UUID> addonIds) {
         Map<UUID, BigDecimal> totals = new LinkedHashMap<>();
-        ArrayDeque<StockImpact> queue = new ArrayDeque<>();
-        queue.add(new StockImpact(variantId, quantity));
-        Set<UUID> visiting = new HashSet<>();
-        while (!queue.isEmpty()) {
-            StockImpact current = queue.removeFirst();
-            if (!visiting.add(current.variantId())) {
-                continue;
-            }
-            ProductVariant variant = variants.findWithProduct(current.variantId()).orElse(null);
-            if (variant == null) {
-                continue;
-            }
-            Product product = variant.getProduct();
-            if (product.isTrackStock()) {
-                totals.merge(variant.getId(), current.quantity(), BigDecimal::add);
-            }
-            for (RecipeItem recipe : variant.getRecipe()) {
-                queue.add(new StockImpact(recipe.getIngredientVariantId(),
-                        current.quantity().multiply(recipe.getQuantity()).setScale(3, RoundingMode.HALF_UP)));
-            }
-            for (ComboItem combo : product.getComboItems()) {
-                queue.add(new StockImpact(combo.getVariantId(),
-                        current.quantity().multiply(combo.getQuantity()).setScale(3, RoundingMode.HALF_UP)));
+        expand(variantId, quantity, totals, 0);
+        if (addonIds != null && !addonIds.isEmpty()) {
+            Map<UUID, Long> chosen = new HashMap<>();
+            addonIds.forEach(id -> chosen.merge(id, 1L, Long::sum));
+            for (Addon addon : addonGroups.findAddons(chosen.keySet())) {
+                if (addon.getIngredientVariantId() != null) {
+                    BigDecimal times = BigDecimal.valueOf(chosen.get(addon.getId()));
+                    expand(addon.getIngredientVariantId(), quantity.multiply(times)
+                            .multiply(addon.getIngredientQuantity()).setScale(3, RoundingMode.HALF_UP), totals, 1);
+                }
             }
         }
         List<StockableVariant> tracked = stockQuery.findByIds(totals.keySet());
@@ -159,6 +171,29 @@ public class CatalogPosQuery {
             }
         });
         return impacts;
+    }
+
+    /** Combo → produto → ficha técnica: o cadastro impede ciclos; o limite de níveis é só uma proteção. */
+    private void expand(UUID variantId, BigDecimal quantity, Map<UUID, BigDecimal> totals, int depth) {
+        if (depth > MAX_DEPTH) {
+            return;
+        }
+        ProductVariant variant = variants.findWithProduct(variantId).orElse(null);
+        if (variant == null) {
+            return;
+        }
+        Product product = variant.getProduct();
+        if (product.isTrackStock()) {
+            totals.merge(variant.getId(), quantity, BigDecimal::add);
+        }
+        for (RecipeItem recipe : variant.getRecipe()) {
+            expand(recipe.getIngredientVariantId(),
+                    quantity.multiply(recipe.getQuantity()).setScale(3, RoundingMode.HALF_UP), totals, depth + 1);
+        }
+        for (ComboItem combo : product.getComboItems()) {
+            expand(combo.getVariantId(),
+                    quantity.multiply(combo.getQuantity()).setScale(3, RoundingMode.HALF_UP), totals, depth + 1);
+        }
     }
 
     private static String displayName(ProductVariant variant) {

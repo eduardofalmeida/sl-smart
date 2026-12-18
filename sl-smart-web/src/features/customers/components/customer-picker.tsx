@@ -8,11 +8,13 @@ export function CustomerPicker({
   value,
   onChange,
   id = 'customer-picker',
+  label,
   inputProps,
 }: {
   value?: Customer | null
   onChange: (customer: Customer | null) => void
   id?: string
+  label?: string
   inputProps?: SearchInputProps
 }) {
   const { t } = useTranslation()
@@ -27,7 +29,7 @@ export function CustomerPicker({
   return (
     <SearchSuggestionList
       id={id}
-      label={t('customers.picker')}
+      label={label ?? t('customers.picker')}
       value={search}
       onValueChange={(next) => {
         setSearch(next)
@@ -58,7 +60,7 @@ export function CustomerPicker({
           <p className="text-sm text-muted-foreground">
             {value.name}
             {value.creditAvailable ? ` · ${t('customers.creditAvailable')}: ${value.creditAvailable}` : ''}
-            {` · ${t('customers.points')}: ${value.loyaltyPoints}`}
+            {value.loyaltyPoints !== undefined ? ` · ${t('customers.points')}: ${value.loyaltyPoints}` : ''}
           </p>
         ) : null
       }

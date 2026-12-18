@@ -63,6 +63,8 @@ class StockIntegrationTest {
         Response balances = api.get("/api/v1/stock/balances", token, storeId);
         Response otherBalances = api.get("/api/v1/stock/balances", token, otherStore);
         Response alerts = api.get("/api/v1/stock/alerts", token, storeId);
+        Response lowOnly = api.get("/api/v1/stock/balances?alertsOnly=true", token, storeId);
+        Response lowSearch = api.get("/api/v1/stock/balances?alertsOnly=true&search=Inexistente", token, storeId);
 
         assertThat(purchase.status()).isEqualTo(201);
         assertThat(bonus.status()).isEqualTo(201);
@@ -76,7 +78,10 @@ class StockIntegrationTest {
                 .isEqualByComparingTo("4.33");
         assertThat(otherBalances.body().path("content").get(0).path("quantity").decimalValue())
                 .isEqualByComparingTo("3.000");
-        assertThat(alerts.status()).isEqualTo(200);
+        assertThat(alerts.status()).as(alerts.body().toString()).isEqualTo(200);
+        assertThat(lowOnly.status()).as(lowOnly.body().toString()).isEqualTo(200);
+        assertThat(lowSearch.status()).as(lowSearch.body().toString()).isEqualTo(200);
+        assertThat(lowSearch.body().path("content")).isEmpty();
     }
 
     @Test

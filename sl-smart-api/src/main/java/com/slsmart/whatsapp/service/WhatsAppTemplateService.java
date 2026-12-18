@@ -17,6 +17,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class WhatsAppTemplateService {
 
+    /** Resumo do fechamento do dia (D-128): {summary} é montado pelo sistema. */
+    private static final String DAILY_BODY = "*{title}* — {store}, {date}\n{summary}";
+
     private static final List<Seed> SEEDS = List.of(
             new Seed(WhatsAppTemplates.STORE_NEW, "Novo pedido",
                     "Novo pedido {number} na {store}. Cliente: {customer}. Total: {total}. Itens: {items}."),
@@ -37,7 +40,10 @@ public class WhatsAppTemplateService {
             new Seed(WhatsAppTemplates.CUSTOMER_CANCELLED, "Pedido cancelado",
                     "{store}: o pedido {number} foi cancelado. {reason}"),
             new Seed(WhatsAppTemplates.CAMPAIGN, "Campanha",
-                    "{store}: {title}\n{body}"));
+                    "{store}: {title}\n{body}"),
+            new Seed(WhatsAppTemplates.DAILY_FINANCIAL, "Resumo do dia — financeiro", DAILY_BODY),
+            new Seed(WhatsAppTemplates.DAILY_STOCK, "Resumo do dia — estoque", DAILY_BODY),
+            new Seed(WhatsAppTemplates.DAILY_OPERATIONS, "Resumo do dia — operação", DAILY_BODY));
 
     private final WhatsAppTemplateRepository templates;
     private final CrossTenantGuard crossTenantGuard;

@@ -27,8 +27,10 @@ public interface SupplierRepository extends JpaRepository<Supplier, UUID> {
             select s from Supplier s
             where s.tenantId = :tenantId
               and (:active is null or s.active = :active)
-              and (:search is null or lower(s.name) like :search or lower(coalesce(s.tradeName, '')) like :search
-                   or (:digits is not null and s.document like concat('%', :digits, '%')))
+              and (cast(:search as String) is null or lower(s.name) like cast(:search as String)
+                   or lower(coalesce(s.tradeName, '')) like cast(:search as String)
+                   or (cast(:digits as String) is not null
+                       and s.document like concat('%', cast(:digits as String), '%')))
             """)
     Page<Supplier> search(@Param("tenantId") UUID tenantId, @Param("search") String search,
                           @Param("digits") String digits, @Param("active") Boolean active, Pageable pageable);

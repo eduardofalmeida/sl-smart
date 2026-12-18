@@ -262,9 +262,9 @@ public class CatalogImportService {
                     matched == null ? null : matched.getId(),
                     incoming.name, incoming.code, incoming.salePrice, incoming.costPrice, incoming.active,
                     incoming.barcodes,
-                    matched == null ? List.of() : matched.getRecipe().stream()
-                            .map(item -> new ProductRequest.RecipeItem(item.getIngredientVariantId(), item.getQuantity()))
-                            .toList()));
+                    matched == null ? List.of() : keptRecipe(matched),
+                    matched == null ? null : matched.getPurchaseUnit(),
+                    matched == null ? null : matched.getPurchaseFactor()));
         }
         if (existing != null) {
             for (ProductVariant kept : existing.getVariants()) {
@@ -274,9 +274,7 @@ public class CatalogImportService {
                 variants.add(new ProductRequest.Variant(kept.getId(), kept.getName(), kept.getCode(),
                         kept.getSalePrice(), kept.getCostPrice(), kept.isActive(),
                         kept.barcodeValues().stream().sorted().toList(),
-                        kept.getRecipe().stream()
-                                .map(item -> new ProductRequest.RecipeItem(item.getIngredientVariantId(), item.getQuantity()))
-                                .toList()));
+                        keptRecipe(kept), kept.getPurchaseUnit(), kept.getPurchaseFactor()));
             }
         }
         List<ProductRequest.ComboItem> comboItems = existing == null || !existing.isCombo() ? List.of()
@@ -286,7 +284,9 @@ public class CatalogImportService {
         return new ProductRequest(categoryId, draft.name, draft.description,
                 existing == null ? ProductType.STANDARD : existing.getType(),
                 draft.unit, draft.sellable, draft.trackStock, draft.minStock, draft.ageRestricted,
-                draft.sendToKitchen, draft.ncm, draft.cest, draft.cfop, draft.tags, variants, comboItems,
+                draft.sendToKitchen, existing == null ? null : existing.getKitchenStationCode(),
+                existing != null && existing.isServiceFeeExempt(), draft.ncm, draft.cest,
+                draft.cfop, draft.tags, variants, comboItems,
                 existing == null ? List.of() : existing.addonGroupIds(),
                 existing == null ? null : existing.getVersion());
     }
@@ -349,4 +349,14 @@ public class CatalogImportService {
         return value == null ? null : value.toLowerCase(Locale.ROOT);
     }
 
+
+    /** A planilha não traz a ficha técnica: mantém a atual, com a unidade em que foi digitada (D-126). */
+    private static List<ProductRequest.RecipeItem> keptRecipe(ProductVariant variant) {
+        return variant.getRecipe().stream()
+                .map(item -> item.getInputUnit() == null
+                        ? new ProductRequest.RecipeItem(item.getIngredientVariantId(), item.getQuantity(), null)
+                        : new ProductRequest.RecipeItem(item.getIngredientVariantId(), item.getInputQuantity(),
+                                item.getInputUnit()))
+                .toList();
+    }
 }

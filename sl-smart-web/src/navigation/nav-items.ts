@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
-import { Bot, Boxes, Building, Building2, ChefHat, Contact, CreditCard, Factory, FileBarChart, FileText, FolderTree, House, Landmark, Layers, LayoutDashboard, LayoutGrid, Library, Monitor, Package, PackageMinus, Palette, Percent, PieChart, Puzzle, ScrollText, Settings, ShoppingCart, Store, Tablet, Tag, Truck, Tv, Users, UtensilsCrossed, Wallet, Warehouse } from 'lucide-react'
+import { Bot, Boxes, Building, Building2, ChefHat, Contact, CreditCard, Factory, FileBarChart, FileText, FolderTree, House, Landmark, Layers, LayoutDashboard, LayoutGrid, Library, MessageSquareText, Monitor, Package, PackageMinus, Palette, Percent, PieChart, Puzzle, ScrollText, Settings, ShoppingCart, Store, Tablet, Tag, Truck, Tv, Users, UtensilsCrossed, Wallet, Warehouse } from 'lucide-react'
 import { env } from '@/config/env'
 import type { AccessRule } from '@/features/auth/access'
 import { PERMISSIONS } from '@/features/auth/types'
@@ -92,6 +92,14 @@ const NAV_ITEMS: NavItem[] = [
     primaryMobile: true,
     access: { permission: PERMISSIONS.kitchenView },
     group: 'operation',
+  },
+  {
+    labelKey: 'nav.kitchenStations',
+    to: '/cozinha/estacoes',
+    icon: ChefHat,
+    keywords: ['kds', 'bar', 'estacao', 'praca', 'setor', 'cozinha'],
+    access: { permission: PERMISSIONS.settingsManage },
+    group: 'settings',
   },
   {
     labelKey: 'nav.tv',
@@ -191,6 +199,22 @@ const NAV_ITEMS: NavItem[] = [
     keywords: ['funcionarios', 'equipe', 'permissoes', 'papeis', 'acesso'],
     primaryMobile: true,
     access: { permission: PERMISSIONS.usersManage },
+    group: 'settings',
+  },
+  {
+    labelKey: 'nav.kioskDevices',
+    to: '/totens',
+    icon: Tablet,
+    keywords: ['totem', 'autoatendimento', 'quiosque', 'link', 'tablet'],
+    access: { permission: PERMISSIONS.settingsManage },
+    group: 'settings',
+  },
+  {
+    labelKey: 'nav.dailySummary',
+    to: '/resumo-do-dia',
+    icon: MessageSquareText,
+    keywords: ['whatsapp', 'fechamento', 'resumo', 'relatorio', 'dono'],
+    access: { permission: PERMISSIONS.settingsManage },
     group: 'settings',
   },
   {

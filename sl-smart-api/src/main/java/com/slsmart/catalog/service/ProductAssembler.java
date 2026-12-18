@@ -70,6 +70,7 @@ public class ProductAssembler {
         return new ProductResponse(product.getId(), product.getCategoryId(), categoryName, product.getName(),
                 product.getDescription(), product.getType(), product.getUnit(), product.isSellable(),
                 product.isTrackStock(), product.getMinStock(), product.isAgeRestricted(), product.isSendToKitchen(),
+                product.getKitchenStationCode(), product.isServiceFeeExempt(),
                 product.getNcm(), product.getCest(), product.getCfop(), sortedTags(product), product.isActive(),
                 variants, comboItems, addonGroups(product), images(product), product.getCreatedAt(),
                 product.getUpdatedAt(), product.getVersion());
@@ -102,7 +103,7 @@ public class ProductAssembler {
         return new ProductSummary(product.getId(), product.getName(), product.getCategoryId(),
                 categories.get(product.getCategoryId()), product.getType(), product.getUnit(), product.isSellable(),
                 product.isActive(), product.getVariants().size(), min, max, codes, sortedTags(product), thumbnail,
-                product.getVersion());
+                product.getVariants().stream().anyMatch(ProductVariant::hasRecipe), product.getVersion());
     }
 
     private ProductResponse.Variant toVariant(ProductVariant variant, Map<UUID, VariantRef> refs, BigDecimal comboCost) {
@@ -115,12 +116,13 @@ public class ProductAssembler {
             recipeCost = recipeCost == null || total == null ? null : recipeCost.add(total);
             recipe.add(new ProductResponse.RecipeItem(item.getIngredientVariantId(),
                     ref == null ? null : ref.displayName(), ref == null ? null : ref.unit(), item.getQuantity(),
-                    unitCost, total));
+                    unitCost, total, item.getInputUnit(), item.getInputQuantity()));
         }
         BigDecimal cost = variant.getCostPrice() != null ? variant.getCostPrice() : recipeCost;
         return new ProductResponse.Variant(variant.getId(), variant.getName(), variant.getCode(), variant.getSalePrice(),
                 variant.getCostPrice(), recipeCost, margin(variant.getSalePrice(), cost), variant.isActive(),
-                variant.barcodeValues().stream().sorted().toList(), recipe);
+                variant.barcodeValues().stream().sorted().toList(), recipe, variant.getPurchaseUnit(),
+                variant.getPurchaseFactor());
     }
 
     private static BigDecimal comboCost(List<ComboItem> items, Map<UUID, VariantRef> refs) {

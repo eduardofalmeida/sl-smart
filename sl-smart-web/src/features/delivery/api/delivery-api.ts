@@ -297,6 +297,8 @@ export const deliveryApi = {
     apiClient.post<DeliveryOrder>(`/delivery/orders/${id}/dispatch`, { courierId }).then((r) => r.data),
   deliver: (id: string, paymentMethodId?: string) =>
     apiClient.post<DeliveryOrder>(`/delivery/orders/${id}/deliver`, { paymentMethodId }).then((r) => r.data),
+  stepBack: (id: string, reason: string) =>
+    apiClient.post<DeliveryOrder>(`/delivery/orders/${id}/step-back`, { reason }).then((r) => r.data),
   cancel: (id: string, reason?: string) =>
     apiClient.post<DeliveryOrder>(`/delivery/orders/${id}/cancel`, { reason }).then((r) => r.data),
   settings: () => apiClient.get<DeliverySettings>('/delivery/settings').then((r) => r.data),

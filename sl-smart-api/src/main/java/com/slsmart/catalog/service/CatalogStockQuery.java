@@ -1,5 +1,6 @@
 package com.slsmart.catalog.service;
 
+import com.slsmart.catalog.dto.PurchasePackaging;
 import com.slsmart.catalog.dto.StockableVariant;
 import com.slsmart.catalog.repository.ProductSpecifications;
 import com.slsmart.catalog.repository.ProductVariantRepository;
@@ -8,6 +9,7 @@ import com.slsmart.shared.tenant.CrossTenantGuard;
 import com.slsmart.shared.tenant.TenantContext;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -38,6 +40,15 @@ public class CatalogStockQuery {
                     "O produto \"" + variant.displayName() + "\" não controla estoque. Ative o controle no cadastro.");
         }
         return variant;
+    }
+
+    /** Embalagem de compra cadastrada na variação, se houver (D-126). */
+    @Transactional(readOnly = true)
+    public Optional<PurchasePackaging> packaging(UUID variantId) {
+        return variants.findWithProduct(variantId)
+                .filter(variant -> variant.getPurchaseUnit() != null && variant.getPurchaseFactor() != null)
+                .map(variant -> new PurchasePackaging(variant.getPurchaseUnit(), variant.getPurchaseFactor(),
+                        variant.getProduct().getUnit()));
     }
 
     @Transactional(readOnly = true)

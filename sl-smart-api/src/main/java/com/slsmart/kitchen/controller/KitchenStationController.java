@@ -31,7 +31,7 @@ public class KitchenStationController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAnyAuthority('KITCHEN_VIEW', 'TAB_MANAGE', 'SETTINGS_MANAGE')")
+    @PreAuthorize("hasAnyAuthority('KITCHEN_VIEW', 'TAB_MANAGE', 'SETTINGS_MANAGE', 'CATALOG_MANAGE')")
     @Operation(summary = "Listar estações", description = "Na primeira consulta da loja, cria as estações padrão.")
     public List<KitchenStationResponse> list() {
         return service.list();

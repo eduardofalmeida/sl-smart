@@ -26,6 +26,8 @@ public interface CatalogMapper {
                 category.getDescription(),
                 category.getSortOrder(),
                 category.isActive(),
+                category.getKitchenStationCode(),
+                category.isServiceFeeExempt(),
                 productCount,
                 category.getCreatedAt(),
                 category.getUpdatedAt(),
@@ -57,7 +59,8 @@ public interface CatalogMapper {
         if (addon == null) {
             return null;
         }
-        return new AddonGroupResponse.Option(addon.getId(), addon.getName(), addon.getPrice(), addon.isActive());
+        return new AddonGroupResponse.Option(addon.getId(), addon.getName(), addon.getPrice(), addon.isActive(),
+                addon.getIngredientVariantId(), addon.getIngredientQuantity(), null);
     }
 
     @Mapping(target = "displayName", expression = "java(ref.displayName())")

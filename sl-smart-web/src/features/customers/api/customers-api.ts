@@ -45,6 +45,13 @@ export interface CustomerPayload {
   version?: number
 }
 
+/** Cadastro rápido do balcão e da comanda (D-121). */
+export interface QuickCustomerPayload {
+  name: string
+  phone: string
+  document?: string
+}
+
 export interface Campaign {
   id: string
   title: string
@@ -69,6 +76,9 @@ export const customersApi = {
   },
   create(payload: CustomerPayload) {
     return apiClient.post<Customer>('/customers', payload).then((r) => r.data)
+  },
+  quickCreate(payload: QuickCustomerPayload) {
+    return apiClient.post<Customer>('/customers/quick', payload).then((r) => r.data)
   },
   update(id: string, payload: CustomerPayload) {
     return apiClient.put<Customer>(`/customers/${id}`, payload).then((r) => r.data)

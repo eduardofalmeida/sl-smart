@@ -69,11 +69,23 @@ public class Tab extends AuditableEntity {
     @Column(name = "customer_document")
     private String customerDocument;
 
+    @Column(name = "customer_id")
+    private UUID customerId;
+
     @Column(name = "discount_amount", nullable = false)
     private BigDecimal discountAmount;
 
     @Column(name = "surcharge_amount", nullable = false)
     private BigDecimal surchargeAmount;
+
+    @Column(name = "service_fee_percent")
+    private BigDecimal serviceFeePercent;
+
+    @Column(name = "service_fee_waived", nullable = false)
+    private boolean serviceFeeWaived;
+
+    @Column(name = "service_fee_reason")
+    private String serviceFeeReason;
 
     @Column(name = "closed_at")
     private Instant closedAt;
@@ -188,6 +200,13 @@ public class Tab extends AuditableEntity {
         touch();
     }
 
+    /** Vincula ou desvincula ({@code null}) o cliente cadastrado. Só a referência fica na comanda. */
+    public void linkCustomer(UUID customerId) {
+        ensureCloseable();
+        this.customerId = customerId;
+        touch();
+    }
+
     public void updateNotes(String notes, int covers, String guestName) {
         ensureCloseable();
         this.notes = notes;
@@ -202,7 +221,58 @@ public class Tab extends AuditableEntity {
     }
 
     public BigDecimal total() {
-        return subtotal().subtract(discountAmount).add(surchargeAmount).setScale(2, RoundingMode.HALF_UP);
+        return subtotal().subtract(discountAmount).add(surchargeAmount).add(serviceFee())
+                .setScale(2, RoundingMode.HALF_UP);
+    }
+
+    /** Percentual da loja gravado na abertura; nulo deixa a comanda sem taxa de serviço (D-124). */
+    public void applyServiceFeePercent(BigDecimal percent) {
+        this.serviceFeePercent = percent == null ? null : percent.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    /** Divisão e junção levam a mesma regra de taxa da comanda de origem. */
+    public void copyServiceFee(Tab source) {
+        this.serviceFeePercent = source.serviceFeePercent;
+        this.serviceFeeWaived = source.serviceFeeWaived;
+        this.serviceFeeReason = source.serviceFeeReason;
+    }
+
+    /** Remove ({@code waived}) ou reativa a taxa de serviço desta comanda. */
+    public void waiveServiceFee(boolean waived, String reason) {
+        ensureCloseable();
+        if (serviceFeePercent == null) {
+            throw new BusinessRuleException("Esta comanda não tem taxa de serviço.");
+        }
+        if (serviceFeeWaived == waived) {
+            throw new BusinessRuleException(waived ? "A taxa de serviço já foi removida desta comanda."
+                    : "A taxa de serviço já está ativa nesta comanda.");
+        }
+        this.serviceFeeWaived = waived;
+        this.serviceFeeReason = reason;
+        touch();
+    }
+
+    public boolean chargesServiceFee() {
+        return serviceFeePercent != null && !serviceFeeWaived;
+    }
+
+    /** Soma dos itens que pagam taxa de serviço (sem desconto nem acréscimo). */
+    public static BigDecimal serviceFeeBase(List<TabItem> lines) {
+        return lines.stream().filter(item -> !item.isServiceFeeExempt()).map(TabItem::getLineTotal)
+                .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    /** Taxa de serviço sobre os itens informados (todos ou os escolhidos num fechamento parcial). */
+    public BigDecimal serviceFeeFor(List<TabItem> lines) {
+        if (!chargesServiceFee()) {
+            return BigDecimal.ZERO.setScale(2);
+        }
+        return serviceFeeBase(lines).multiply(serviceFeePercent)
+                .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+    }
+
+    public BigDecimal serviceFee() {
+        return serviceFeeFor(billableItems());
     }
 
     public List<TabItem> billableItems() {

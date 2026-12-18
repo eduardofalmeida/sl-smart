@@ -1,5 +1,6 @@
 package com.slsmart.finance.service;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -107,6 +108,39 @@ class CustomerFinanceServiceTest {
         sale.addPayment(method, new BigDecimal("10.00"), null);
         sale.refreshPaymentState();
         assertThatThrownBy(() -> service.onSaleCompleted(sale)).isInstanceOf(BusinessRuleException.class);
+    }
+
+    @Test
+    void serviceFeeEarnsNeitherPointsNorCommission() {
+        Customer customer = new Customer(tenantId, "Maria", "39053344705", null, null, null, new BigDecimal("200"),
+                false, Instant.parse("2026-10-30T15:00:00Z"));
+        Sale sale = new Sale(tenantId, storeId, UUID.randomUUID(), "V-2", UUID.randomUUID(), null, null);
+        sale.addItem(UUID.randomUUID(), UUID.randomUUID(), "Prato", BigDecimal.ONE, new BigDecimal("100.00"), null);
+        UUID waiter = UUID.randomUUID();
+        sale.applyServiceFee(new BigDecimal("10.00"), waiter);
+        sale.applyTotals(BigDecimal.ZERO, BigDecimal.ZERO);
+        sale.assignCustomer(customer.getId(), "39053344705");
+        sale.addPayment(new PaymentMethod(tenantId, "Dinheiro", PaymentKind.CASH, false, false, 1),
+                new BigDecimal("110.00"), new BigDecimal("110.00"));
+        sale.refreshPaymentState();
+        assertThat(sale.getTotal()).isEqualByComparingTo("110.00");
+        assertThat(sale.getWaiterId()).isEqualTo(waiter);
+        when(customers.requireActive(customer.getId())).thenReturn(customer);
+        when(commissions.findBySaleId(sale.getId())).thenReturn(Optional.empty());
+        StoreSettings storeSettings = new StoreSettings(tenantId, storeId);
+        storeSettings.setCommissionPercent(new BigDecimal("10.00"));
+        when(settings.findByStoreId(storeId)).thenReturn(Optional.of(storeSettings));
+
+        service.onSaleCompleted(sale);
+
+        verify(ledger).earnFromSale(customer, sale.getId(), new BigDecimal("100.00"));
+        org.mockito.ArgumentCaptor<Commission> commission = org.mockito.ArgumentCaptor.forClass(Commission.class);
+        verify(commissions).save(commission.capture());
+        assertThat(commission.getValue().getAmount()).isEqualByComparingTo("10.00");
+        assertThatThrownBy(() -> sale.applyServiceFee(new BigDecimal("-1"), waiter))
+                .isInstanceOf(BusinessRuleException.class);
+        sale.applyServiceFee(BigDecimal.ZERO, waiter);
+        assertThat(sale.getWaiterId()).as("sem taxa, sem garçom").isNull();
     }
 
     private Sale completedSale(UUID customerId) {

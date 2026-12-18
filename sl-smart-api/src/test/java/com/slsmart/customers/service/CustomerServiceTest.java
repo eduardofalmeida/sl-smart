@@ -11,7 +11,9 @@ import com.slsmart.customers.domain.Customer;
 import com.slsmart.customers.domain.CustomerAddress;
 import com.slsmart.customers.domain.LoyaltyAccount;
 import com.slsmart.customers.dto.CustomerAddressRequest;
+import com.slsmart.customers.dto.CustomerPickerResponse;
 import com.slsmart.customers.dto.CustomerRequest;
+import com.slsmart.customers.dto.QuickCustomerRequest;
 import com.slsmart.customers.repository.CustomerAddressRepository;
 import com.slsmart.customers.repository.CustomerCreditRepository;
 import com.slsmart.customers.repository.CustomerRepository;
@@ -190,6 +192,71 @@ class CustomerServiceTest {
         verify(customers).findByTenantIdAndPhoneIn(eq(tenantId), phones.capture());
         assertThat(phones.getValue()).contains("11999999999", "5511999999999");
         verify(loyalty, org.mockito.Mockito.never()).save(any());
+    }
+
+    @Test
+    void quickCreateCadastraClienteComTelefoneECpfValidos() {
+        when(customers.findByTenantIdAndPhoneIn(eq(tenantId), any())).thenReturn(List.of());
+        when(customers.existsByTenantIdAndDocument(tenantId, "39053344705")).thenReturn(false);
+        when(customers.saveAndFlush(any(Customer.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        CustomerPickerResponse created = service.quickCreate(
+                new QuickCustomerRequest("  Ana Souza ", "(11) 98888-7777", "390.533.447-05"));
+
+        org.mockito.ArgumentCaptor<Customer> saved = org.mockito.ArgumentCaptor.forClass(Customer.class);
+        verify(customers).saveAndFlush(saved.capture());
+        assertThat(saved.getValue().getName()).isEqualTo("Ana Souza");
+        assertThat(saved.getValue().getPhone()).isEqualTo("11988887777");
+        assertThat(saved.getValue().getDocument()).isEqualTo("39053344705");
+        assertThat(saved.getValue().getCreditLimit()).isEqualByComparingTo(BigDecimal.ZERO);
+        assertThat(saved.getValue().isMarketingConsent()).isFalse();
+        assertThat(created.name()).isEqualTo("Ana Souza");
+        assertThat(created.phoneHint()).doesNotContain("98888");
+        verify(loyalty).save(any(LoyaltyAccount.class));
+        verify(events).publishEvent(any(Object.class));
+    }
+
+    @Test
+    void quickCreateSemCpfAceitaFixoComDdi() {
+        when(customers.findByTenantIdAndPhoneIn(eq(tenantId), any())).thenReturn(List.of());
+        when(customers.saveAndFlush(any(Customer.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        CustomerPickerResponse created = service.quickCreate(new QuickCustomerRequest("Bar do Zé", "+55 11 3333-4444", " "));
+
+        assertThat(created.name()).isEqualTo("Bar do Zé");
+        verify(customers, org.mockito.Mockito.never()).existsByTenantIdAndDocument(any(), any());
+    }
+
+    @Test
+    void quickCreateRecusaTelefoneOuCpfInvalidosEDuplicados() {
+        assertThatThrownBy(() -> service.quickCreate(new QuickCustomerRequest("Ana", "9888-7777", null)))
+                .isInstanceOfSatisfying(ApiException.class, error -> {
+                    assertThat(error.getErrorCode()).isEqualTo(ErrorCode.VALIDATION_ERROR);
+                    assertThat(error.getDetails()).extracting("field").containsExactly("phone");
+                });
+        assertThatThrownBy(() -> service.quickCreate(new QuickCustomerRequest("Ana", "11988887777", "111.111.111-11")))
+                .isInstanceOfSatisfying(ApiException.class, error -> {
+                    assertThat(error.getErrorCode()).isEqualTo(ErrorCode.VALIDATION_ERROR);
+                    assertThat(error.getDetails()).extracting("field").containsExactly("document");
+                });
+        assertThatThrownBy(() -> service.quickCreate(new QuickCustomerRequest(" ", "11988887777", null)))
+                .isInstanceOf(BusinessRuleException.class);
+
+        Customer existing = new Customer(tenantId, "Ana", null, null, "5511988887777", null, BigDecimal.ZERO, false,
+                Instant.parse("2026-10-30T15:00:00Z"));
+        when(customers.findByTenantIdAndPhoneIn(eq(tenantId), any())).thenReturn(List.of(existing));
+        assertThatThrownBy(() -> service.quickCreate(new QuickCustomerRequest("Ana", "(11) 98888-7777", null)))
+                .isInstanceOfSatisfying(ApiException.class, error -> {
+                    assertThat(error.getErrorCode()).isEqualTo(ErrorCode.DUPLICATE_VALUE);
+                    assertThat(error.getDetails()).extracting("field").containsExactly("phone");
+                });
+
+        when(customers.findByTenantIdAndPhoneIn(eq(tenantId), any())).thenReturn(List.of());
+        when(customers.existsByTenantIdAndDocument(tenantId, "39053344705")).thenReturn(true);
+        assertThatThrownBy(() -> service.quickCreate(new QuickCustomerRequest("Ana", "11988887777", "39053344705")))
+                .isInstanceOfSatisfying(ApiException.class,
+                        error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.DUPLICATE_VALUE));
+        verify(customers, org.mockito.Mockito.never()).saveAndFlush(any());
     }
 
     @Test

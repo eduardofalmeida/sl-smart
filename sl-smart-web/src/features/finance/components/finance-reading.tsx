@@ -20,6 +20,9 @@ export function FinanceReadingPanel({
   const operatingExpenses = subtractMoney(data.dre.expenses, data.dre.commissions)
   const lines = [
     { label: t('finance.revenue'), hint: t('finance.revenueHint'), amount: data.dre.revenue },
+    ...(Number(data.dre.serviceFees ?? 0) > 0
+      ? [{ label: t('finance.serviceFees'), hint: t('finance.serviceFeesHint'), amount: data.dre.serviceFees ?? '0' }]
+      : []),
     { label: t('finance.cogs'), hint: t('finance.cogsHint'), amount: data.dre.cogs },
     { label: t('finance.expenses'), hint: t('finance.expensesHint'), amount: operatingExpenses },
     { label: t('finance.commissionsSettled'), hint: t('finance.commissionsSettled'), amount: data.dre.commissions },

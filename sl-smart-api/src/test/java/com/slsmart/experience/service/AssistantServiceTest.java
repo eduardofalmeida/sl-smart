@@ -76,7 +76,7 @@ class AssistantServiceTest {
         assertThat(service.ask(new AssistantAskRequest("LOW_STOCK", null, null, null, false)).data()).containsKey("items");
         when(finance.dre(any(), any(), eq(false))).thenReturn(new com.slsmart.finance.dto.DreResponse(
                 now, now, new BigDecimal("10.00"), BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("10.00"),
-                BigDecimal.ZERO));
+                BigDecimal.ZERO, BigDecimal.ZERO));
         assertThat((java.math.BigDecimal) service.ask(new AssistantAskRequest("DRE", null, null, null, false)).data().get("profit"))
                 .isEqualByComparingTo("10.00");
         assertThat(service.ask(new AssistantAskRequest(null, "faturamento de hoje", null, null, false)).key())

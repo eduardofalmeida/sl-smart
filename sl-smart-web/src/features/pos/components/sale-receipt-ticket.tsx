@@ -12,6 +12,7 @@ export function SaleReceiptTicket({ sale, storeName }: { sale: Sale; storeName: 
   const { t } = useTranslation()
   const discount = money(sale.discountAmount)
   const surcharge = money(sale.surchargeAmount)
+  const serviceFee = money(sale.serviceFeeAmount)
   const change = money(sale.changeAmount)
 
   return (
@@ -54,6 +55,12 @@ export function SaleReceiptTicket({ sale, storeName }: { sale: Sale; storeName: 
         <div className="print-ticket__row">
           <span>{t('pos.surcharge')}</span>
           <span>{formatMoney(sale.surchargeAmount)}</span>
+        </div>
+      ) : null}
+      {serviceFee > 0 ? (
+        <div className="print-ticket__row">
+          <span>{t('pos.serviceFee')}</span>
+          <span>{formatMoney(sale.serviceFeeAmount)}</span>
         </div>
       ) : null}
       <div className="print-ticket__row print-ticket__total">

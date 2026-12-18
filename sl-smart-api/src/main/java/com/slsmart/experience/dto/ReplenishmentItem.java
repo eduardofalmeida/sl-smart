@@ -9,5 +9,13 @@ public record ReplenishmentItem(
         String variantName,
         BigDecimal quantity,
         BigDecimal minStock,
-        BigDecimal suggested) {
+        BigDecimal suggested,
+        @io.swagger.v3.oas.annotations.media.Schema(description = "Fornecedor preferido (D-127); nulo quando não há.")
+        UUID supplierId,
+        String supplierName,
+        String supplierCode,
+        BigDecimal lastCost,
+        com.slsmart.catalog.domain.MeasureUnit purchaseUnit,
+        BigDecimal purchaseFactor,
+        Integer leadTimeDays) {
 }

@@ -14,6 +14,8 @@ import { useStoreRealtime } from '@/features/dining/hooks/use-store-realtime'
 import { formatMoney } from '@/lib/format'
 import { DeliveryMenuControls } from '../components/delivery-menu-controls'
 import { DeliveryOrderTicket } from '../components/delivery-order-ticket'
+import { StepBackDialog } from '../components/step-back-dialog'
+import { PREVIOUS_STEP } from '../lib/delivery-steps'
 import { deliveryApi, deliveryKeys, type DeliveryOrder, type DeliveryStatus } from '../api/delivery-api'
 
 const COLUMNS: DeliveryStatus[] = [
@@ -44,6 +46,7 @@ export function DeliveryPage() {
   const queryClient = useQueryClient()
   const previousNew = React.useRef(0)
   const [printOrder, setPrintOrder] = React.useState<DeliveryOrder | null>(null)
+  const [steppingBack, setSteppingBack] = React.useState<DeliveryOrder | null>(null)
   const orders = useQuery({
     queryKey: deliveryKeys.board,
     queryFn: () => deliveryApi.list(),
@@ -93,6 +96,11 @@ export function DeliveryPage() {
   return (
     <div className="flex h-[calc(100dvh-5.5rem)] flex-col gap-4 lg:h-[calc(100dvh-6rem)]">
       {printOrder ? <DeliveryOrderTicket order={printOrder} /> : null}
+      <StepBackDialog
+        order={steppingBack}
+        onOpenChange={(open) => !open && setSteppingBack(null)}
+        onDone={refresh}
+      />
       <PageHeader
         title={t('nav.delivery')}
         description={t('delivery.boardDescription')}
@@ -139,6 +147,7 @@ export function DeliveryPage() {
                       pending={act.isPending}
                       onAction={(action, courierId) => act.mutate({ id: order.id, action, courierId })}
                       onPrint={() => print(order)}
+                      onStepBack={() => setSteppingBack(order)}
                     />
                   ))}
                 </KanbanColumn>
@@ -173,12 +182,14 @@ function OrderCard({
   pending,
   onAction,
   onPrint,
+  onStepBack,
 }: {
   order: DeliveryOrder
   couriers: Array<{ id: string; name: string }>
   pending: boolean
   onAction: (action: string, courierId?: string) => void
   onPrint: () => void
+  onStepBack: () => void
 }) {
   const { t } = useTranslation()
   const [courierId, setCourierId] = React.useState(couriers[0]?.id)
@@ -235,6 +246,21 @@ function OrderCard({
         ) : null}
         {order.status === 'DISPATCHED' ? (
           <Button size="lg" disabled={pending} onClick={() => onAction('deliver')}>{t('delivery.delivered')}</Button>
+        ) : null}
+        {PREVIOUS_STEP[order.status] ? (
+          <Button
+            size="lg"
+            variant="outline"
+            type="button"
+            disabled={pending}
+            aria-label={t('delivery.stepBackTo', {
+              number: order.number,
+              step: t(`delivery.board.${PREVIOUS_STEP[order.status]}`),
+            })}
+            onClick={onStepBack}
+          >
+            {t('delivery.stepBack')}
+          </Button>
         ) : null}
         {['NEW', 'ACCEPTED', 'PREPARING', 'READY'].includes(order.status) ? (
           <Button size="lg" variant="ghost" disabled={pending} onClick={() => onAction('cancel')}>{t('delivery.cancel')}</Button>

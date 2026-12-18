@@ -20,6 +20,10 @@ public record PurchaseXmlPreviewResponse(
             String description,
             BigDecimal quantity,
             BigDecimal unitCost,
-            UUID matchedVariantId) {
+            UUID matchedVariantId,
+            String unit,
+            @io.swagger.v3.oas.annotations.media.Schema(
+                    description = "A unidade da nota é a embalagem de compra da variação (CX, FD): o recebimento converte (D-126).")
+            boolean packaged) {
     }
 }

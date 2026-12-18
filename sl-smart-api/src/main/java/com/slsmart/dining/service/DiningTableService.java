@@ -19,10 +19,10 @@ import com.slsmart.shared.tenant.CrossTenantGuard;
 import com.slsmart.shared.tenant.StoreContext;
 import com.slsmart.shared.tenant.TenantContext;
 import com.slsmart.shared.validation.Normalizers;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -51,9 +51,10 @@ public class DiningTableService {
     @Transactional(readOnly = true)
     public List<DiningTableResponse> list() {
         UUID storeId = StoreContext.requireStoreId();
-        Map<UUID, Tab> open = tabs.findByStoreIdAndStatusIn(storeId, OPEN_TAB).stream()
+        Map<UUID, List<Tab>> open = tabs.findByStoreIdAndStatusIn(storeId, OPEN_TAB).stream()
                 .filter(tab -> tab.getDiningTableId() != null)
-                .collect(Collectors.toMap(Tab::getDiningTableId, Function.identity(), (a, b) -> a));
+                .sorted(Comparator.comparing(Tab::getCreatedAt, Comparator.nullsLast(Comparator.naturalOrder())))
+                .collect(Collectors.groupingBy(Tab::getDiningTableId));
         return tables.findByStoreIdOrderByNameAsc(storeId).stream()
                 .map(table -> DiningResponses.table(table, open.get(table.getId())))
                 .toList();
@@ -86,7 +87,7 @@ public class DiningTableService {
         if (request.posX() != null && request.posY() != null) {
             table.move(request.posX(), request.posY());
         }
-        DiningTableResponse after = DiningResponses.table(tables.saveAndFlush(table), openTab(table.getId()));
+        DiningTableResponse after = DiningResponses.table(tables.saveAndFlush(table), openTabs(table.getId()));
         events.publishEvent(AuditEvent.of(AuditActions.DINING_TABLE_UPDATED).entity(ENTITY, id)
                 .change(before, after).build());
         publishFloor(table.getStoreId());
@@ -113,7 +114,7 @@ public class DiningTableService {
             events.publishEvent(AuditEvent.of(AuditActions.DINING_TABLE_ACTIVATED).entity(ENTITY, id).build());
         }
         publishFloor(table.getStoreId());
-        return DiningResponses.table(tables.saveAndFlush(table), openTab(id));
+        return DiningResponses.table(tables.saveAndFlush(table), openTabs(id));
     }
 
     @Transactional
@@ -154,8 +155,16 @@ public class DiningTableService {
                 .orElseThrow(() -> crossTenantGuard.notFound(ENTITY, id, RESOURCE));
     }
 
-    private Tab openTab(UUID tableId) {
-        return tabs.findByDiningTableIdAndStatusIn(tableId, OPEN_TAB).orElse(null);
+    List<Tab> openTabs(UUID tableId) {
+        return tabs.findByDiningTableIdAndStatusInOrderByCreatedAtAsc(tableId, OPEN_TAB);
+    }
+
+    /** Recalcula o estado da mesa a partir das comandas abertas nela (D-125). */
+    DiningTable sync(UUID tableId) {
+        DiningTable table = lock(tableId);
+        table.syncWithTabs(tabs.countByDiningTableIdAndStatus(tableId, TabStatus.OPEN),
+                tabs.countByDiningTableIdAndStatus(tableId, TabStatus.AWAITING_PAYMENT));
+        return tables.save(table);
     }
 
     private void publishFloor(UUID storeId) {

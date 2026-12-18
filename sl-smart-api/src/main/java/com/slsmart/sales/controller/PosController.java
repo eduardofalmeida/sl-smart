@@ -36,6 +36,14 @@ public class PosController {
         return service.context();
     }
 
+    @GetMapping("/categories")
+    @PreAuthorize("hasAnyAuthority('PDV_ACCESS', 'TAB_MANAGE')")
+    @Operation(summary = "Categorias da venda",
+            description = "Categorias ativas para filtrar o cardápio no PDV, na comanda e no quiosque.")
+    public List<PosContextResponse.Category> categories() {
+        return service.categories();
+    }
+
     @GetMapping("/items/{variantId}")
     @PreAuthorize("hasAnyAuthority('PDV_ACCESS', 'TAB_MANAGE')")
     @Operation(summary = "Item vendável com adicionais")

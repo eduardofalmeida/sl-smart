@@ -7,6 +7,7 @@ import com.slsmart.cash.domain.CashSessionStatus;
 import com.slsmart.cash.dto.CashMovementResponse;
 import com.slsmart.cash.dto.CashRegisterResponse;
 import com.slsmart.cash.dto.CashSessionResponse;
+import java.math.BigDecimal;
 import java.util.List;
 
 final class CashResponses {
@@ -19,14 +20,15 @@ final class CashResponses {
                 register.isActive(), register.getCreatedAt(), register.getUpdatedAt(), register.getVersion());
     }
 
-    static CashSessionResponse session(CashSession session, String registerName, List<CashMovement> movements) {
+    static CashSessionResponse session(CashSession session, String registerName, List<CashMovement> movements,
+                                       BigDecimal serviceFeeTotal) {
         boolean showExpected = session.getStatus() == CashSessionStatus.CLOSED;
         return new CashSessionResponse(
                 session.getId(), session.getStoreId(), session.getRegisterId(), registerName, session.getOpenedBy(),
                 session.getOpenedAt(), session.getClosedAt(), session.getClosedBy(), session.getStatus(),
                 session.getOpeningFund(), showExpected ? session.getExpectedCash() : null,
                 showExpected ? session.getCountedCash() : null, showExpected ? session.getDifference() : null,
-                session.getNotes(), movements.stream().map(CashResponses::movement).toList(),
+                session.getNotes(), serviceFeeTotal, movements.stream().map(CashResponses::movement).toList(),
                 session.getCreatedAt(), session.getUpdatedAt(), session.getVersion());
     }
 

@@ -12,6 +12,7 @@ import { FilterBar } from '@/components/data-table/filter-bar'
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog'
 import { QueryError } from '@/components/feedback/query-error'
 import { PageHeader } from '@/components/layout/page-header'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
@@ -107,7 +108,12 @@ export function ProductsPage() {
   const [sort, setSort] = React.useState('name,asc')
   const [page, setPage] = React.useState(0)
   const [size, setSize] = React.useState<number>(PAGE_SIZE_OPTIONS[1])
-  const [editing, setEditing] = React.useState<{ intent: 'create' | 'edit'; product?: Product; loading: boolean } | null>(null)
+  const [editing, setEditing] = React.useState<{
+    intent: 'create' | 'edit'
+    product?: Product
+    loading: boolean
+    ingredient?: boolean
+  } | null>(null)
   const [toggling, setToggling] = React.useState<ProductSummary | null>(null)
   const [removing, setRemoving] = React.useState<ProductSummary | null>(null)
   const [importOpen, setImportOpen] = React.useState(false)
@@ -166,7 +172,11 @@ export function ProductsPage() {
         <div className="flex items-center gap-3">
           <ProductThumb url={row.original.thumbnailUrl} />
           <div className="flex flex-col">
-            <span className="font-medium">{row.original.name}</span>
+            <span className="flex flex-wrap items-center gap-2 font-medium">
+              {row.original.name}
+              {!row.original.sellable && <Badge variant="outline">{t('catalog.products.ingredientBadge')}</Badge>}
+              {row.original.hasRecipe && <Badge variant="secondary">{t('catalog.products.recipeBadge')}</Badge>}
+            </span>
             <span className="text-xs text-muted-foreground">
               {[row.original.categoryName, row.original.codes[0], t('catalog.products.variationCount', { count: row.original.variantCount })]
                 .filter(Boolean)
@@ -225,6 +235,10 @@ export function ProductsPage() {
               <Button variant="outline" onClick={() => setImportOpen(true)}>
                 <FileUp aria-hidden="true" />
                 {t('catalog.import.open')}
+              </Button>
+              <Button variant="outline" onClick={() => setEditing({ intent: 'create', loading: false, ingredient: true })}>
+                <Plus aria-hidden="true" />
+                {t('catalog.products.newIngredient')}
               </Button>
               <Button onClick={() => setEditing({ intent: 'create', loading: false })}>
                 <Plus aria-hidden="true" />
@@ -351,6 +365,7 @@ export function ProductsPage() {
         loading={editing?.loading ?? false}
         onOpenChange={(open) => !open && setEditing(null)}
         product={editing?.product}
+        ingredient={editing?.ingredient}
         categories={categories.data ?? []}
         onCreated={(created) => setEditing({ intent: 'edit', product: created, loading: false })}
       />

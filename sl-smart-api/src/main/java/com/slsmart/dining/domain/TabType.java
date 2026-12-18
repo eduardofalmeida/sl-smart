@@ -6,5 +6,7 @@ public enum TabType {
     NOMINAL,
     QR_CODE,
     ID_CARD,
-    DELIVERY
+    DELIVERY,
+    /** Aberta pelo totem (D-129): sem mesa nem garçom; paga no caixa. */
+    KIOSK
 }

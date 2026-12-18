@@ -4,7 +4,7 @@ import type { Money } from '@/features/catalog/api/catalog-api'
 import type { Sale } from '@/features/pos/api/pos-api'
 
 export type TableStatus = 'FREE' | 'OCCUPIED' | 'AWAITING_PAYMENT' | 'RESERVED'
-export type TabType = 'TABLE' | 'STANDALONE' | 'NOMINAL' | 'QR_CODE' | 'ID_CARD' | 'DELIVERY'
+export type TabType = 'TABLE' | 'STANDALONE' | 'NOMINAL' | 'QR_CODE' | 'ID_CARD' | 'DELIVERY' | 'KIOSK'
 export type TabStatus = 'OPEN' | 'AWAITING_PAYMENT' | 'CLOSED' | 'CANCELLED'
 export type TabItemStatus = 'PENDING' | 'SENT' | 'PREPARING' | 'READY' | 'DELIVERED' | 'CANCELLED' | 'BILLED'
 
@@ -18,9 +18,39 @@ export interface DiningTable {
   posY: number
   active: boolean
   qrToken?: string | null
+  /** A mais antiga das comandas abertas; a mesa pode ter várias (D-125). */
   openTabId?: string | null
   openTabNumber?: string | null
+  openTabCount?: number
+  openTotal?: Money
+  openTabs?: TableOpenTab[]
   version: number
+}
+
+export interface TableOpenTab {
+  id: string
+  number: string
+  guestName?: string | null
+  status: TabStatus
+  total: Money
+}
+
+/** Comandas abertas da mesa e o total dela (D-125). */
+export interface TableTabs {
+  tableId: string
+  tableName: string
+  status: TableStatus
+  tabs: Tab[]
+  subtotal: Money
+  serviceFee: Money
+  total: Money
+}
+
+export interface CloseTableResult {
+  tableId: string
+  tabs: Tab[]
+  total: Money
+  changeAmount: Money
 }
 
 export interface TabItem {
@@ -37,6 +67,7 @@ export interface TabItem {
   sendToKitchen: boolean
   alerted: boolean
   billed: boolean
+  serviceFeeExempt?: boolean
   sentAt?: string
   addons: Array<{ addonId: string; name: string; price: Money }>
 }
@@ -55,14 +86,26 @@ export interface Tab {
   covers: number
   notes?: string
   customerDocument?: string | null
+  customerId?: string | null
+  customerName?: string | null
   subtotal: Money
   discountAmount: Money
   surchargeAmount: Money
+  /** Percentual gravado na abertura; ausente = comanda sem taxa de serviço (D-124). */
+  serviceFeePercent?: Money | null
+  serviceFeeWaived?: boolean
+  serviceFeeReason?: string | null
+  serviceFeeAmount?: Money
   total: Money
   items: TabItem[]
   sale?: Sale | null
   createdAt: string
   version: number
+}
+
+export interface ServiceFeeSettings {
+  enabled: boolean
+  percent: Money
 }
 
 export interface KitchenStation {
@@ -104,7 +147,9 @@ export const diningKeys = {
   tables: ['dining', 'tables'] as const,
   tabs: (status?: string) => ['dining', 'tabs', status] as const,
   tab: (id: string) => ['dining', 'tab', id] as const,
+  tableTabs: (id: string) => ['dining', 'table-tabs', id] as const,
   stations: ['kitchen', 'stations'] as const,
+  serviceFee: ['dining', 'service-fee'] as const,
   tickets: (stationId?: string) => ['kitchen', 'tickets', stationId] as const,
 }
 
@@ -143,6 +188,22 @@ export const diningApi = {
     const { data } = await apiClient.post<Tab>('/tabs', payload)
     return data
   },
+  async setServiceFee(id: string, waived: boolean, reason: string): Promise<Tab> {
+    const { data } = await apiClient.put<Tab>(`/tabs/${id}/service-fee`, { waived, reason })
+    return data
+  },
+  async serviceFeeSettings(): Promise<ServiceFeeSettings> {
+    const { data } = await apiClient.get<ServiceFeeSettings>('/dining/service-fee')
+    return data
+  },
+  async updateServiceFeeSettings(payload: ServiceFeeSettings): Promise<ServiceFeeSettings> {
+    const { data } = await apiClient.put<ServiceFeeSettings>('/dining/service-fee', payload)
+    return data
+  },
+  async linkCustomer(id: string, customerId: string | null): Promise<Tab> {
+    const { data } = await apiClient.put<Tab>(`/tabs/${id}/customer`, { customerId })
+    return data
+  },
   async addItem(id: string, payload: Record<string, unknown>): Promise<Tab> {
     const { data } = await apiClient.post<Tab>(`/tabs/${id}/items`, payload)
     return data
@@ -171,6 +232,22 @@ export const diningApi = {
     const { data } = await apiClient.post<Tab>(`/tabs/${id}/transfer`, { tableId })
     return data
   },
+  async moveItems(id: string, targetTabId: string, itemIds: string[]): Promise<Tab> {
+    const { data } = await apiClient.post<Tab>(`/tabs/${id}/items/move`, { targetTabId, itemIds })
+    return data
+  },
+  async tableTabs(tableId: string): Promise<TableTabs> {
+    const { data } = await apiClient.get<TableTabs>(`/dining-tables/${tableId}/tabs`)
+    return data
+  },
+  async checkTable(tableId: string): Promise<TableTabs> {
+    const { data } = await apiClient.post<TableTabs>(`/dining-tables/${tableId}/check`)
+    return data
+  },
+  async closeTable(tableId: string, payload: Record<string, unknown>, key: string): Promise<CloseTableResult> {
+    const { data } = await apiClient.post<CloseTableResult>(`/dining-tables/${tableId}/close`, payload, idempotent(key))
+    return data
+  },
   async split(id: string, itemIds: string[]): Promise<Tab> {
     const { data } = await apiClient.post<Tab>(`/tabs/${id}/split`, { itemIds })
     return data
@@ -181,9 +258,33 @@ export const diningApi = {
   },
 }
 
+export interface KitchenStationPayload {
+  name: string
+  code: string
+  alertAfterMinutes: number
+  sortOrder: number
+  version?: number
+}
+
 export const kitchenApi = {
   async listStations(): Promise<KitchenStation[]> {
     const { data } = await apiClient.get<KitchenStation[]>('/kitchen/stations')
+    return data
+  },
+  async createStation(payload: KitchenStationPayload): Promise<KitchenStation> {
+    const { data } = await apiClient.post<KitchenStation>('/kitchen/stations', payload)
+    return data
+  },
+  async updateStation(id: string, payload: KitchenStationPayload): Promise<KitchenStation> {
+    const { data } = await apiClient.put<KitchenStation>(`/kitchen/stations/${id}`, payload)
+    return data
+  },
+  async activateStation(id: string): Promise<KitchenStation> {
+    const { data } = await apiClient.post<KitchenStation>(`/kitchen/stations/${id}/activate`)
+    return data
+  },
+  async deactivateStation(id: string): Promise<KitchenStation> {
+    const { data } = await apiClient.post<KitchenStation>(`/kitchen/stations/${id}/deactivate`)
     return data
   },
   async listTickets(stationId?: string): Promise<KitchenTicket[]> {

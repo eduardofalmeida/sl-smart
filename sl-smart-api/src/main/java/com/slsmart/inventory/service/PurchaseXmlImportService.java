@@ -1,6 +1,7 @@
 package com.slsmart.inventory.service;
 
 import com.slsmart.catalog.repository.ProductVariantRepository;
+import com.slsmart.catalog.service.CatalogStockQuery;
 import com.slsmart.inventory.domain.PurchaseXmlImport;
 import com.slsmart.inventory.dto.PurchaseOrderRequest;
 import com.slsmart.inventory.dto.PurchaseOrderResponse;
@@ -33,9 +34,12 @@ public class PurchaseXmlImportService {
     private final SupplierRepository suppliers;
     private final ProductVariantRepository variants;
     private final PurchaseOrderService purchaseOrders;
+    private final CatalogStockQuery catalog;
 
     public PurchaseXmlImportService(PurchaseXmlImportRepository imports, SupplierRepository suppliers,
-                                    ProductVariantRepository variants, PurchaseOrderService purchaseOrders) {
+                                    ProductVariantRepository variants, PurchaseOrderService purchaseOrders,
+                                    CatalogStockQuery catalog) {
+        this.catalog = catalog;
         this.imports = imports;
         this.suppliers = suppliers;
         this.variants = variants;
@@ -68,8 +72,10 @@ public class PurchaseXmlImportService {
             if (variantId == null) {
                 allMatched = false;
             }
+            boolean packaged = variantId != null && catalog.packaging(variantId)
+                    .map(packaging -> packaging.matchesInvoiceUnit(item.unit)).orElse(false);
             items.add(new PurchaseXmlPreviewResponse.Item(item.code, item.ean, item.description, item.quantity,
-                    item.unitCost, variantId));
+                    item.unitCost, variantId, item.unit, packaged));
         }
         UUID orderId = null;
         String message = "Pré-visualização. Confirme para criar o pedido em rascunho.";
@@ -81,7 +87,8 @@ public class PurchaseXmlImportService {
                 throw new BusinessRuleException("Todos os itens precisam ter variante correspondente (GTIN ou código).");
             }
             List<PurchaseOrderRequest.Item> lines = items.stream()
-                    .map(i -> new PurchaseOrderRequest.Item(i.matchedVariantId(), i.quantity(), i.unitCost()))
+                    .map(i -> new PurchaseOrderRequest.Item(i.matchedVariantId(), i.quantity(), i.unitCost(),
+                            i.packaged()))
                     .toList();
             PurchaseOrderResponse created = purchaseOrders.create(new PurchaseOrderRequest(supplierId, null,
                     "Importado da NF-e " + parsed.accessKey, lines, null));
@@ -160,7 +167,8 @@ public class PurchaseXmlImportService {
                         text(first(prod, "cEAN")),
                         text(first(prod, "xProd")),
                         qty,
-                        unit));
+                        unit,
+                        text(first(prod, "uCom"))));
             }
             if (items.isEmpty()) {
                 throw new BusinessRuleException("Nenhum item utilizável encontrado no XML.");
@@ -218,6 +226,7 @@ public class PurchaseXmlImportService {
     record ParsedNfe(String accessKey, String supplierDocument, String supplierName, List<ParsedItem> items) {
     }
 
-    record ParsedItem(String code, String ean, String description, BigDecimal quantity, BigDecimal unitCost) {
+    record ParsedItem(String code, String ean, String description, BigDecimal quantity, BigDecimal unitCost,
+                      String unit) {
     }
 }

@@ -7,7 +7,7 @@ import { toast } from 'sonner'
 import { z } from 'zod'
 import { Button } from '@/components/ui/button'
 import { Form } from '@/components/ui/form'
-import { DateField, SelectField, TextareaField, TextField } from '@/components/ui/form-fields'
+import { CheckboxField, DateField, SelectField, TextareaField, TextField } from '@/components/ui/form-fields'
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { VariantPicker } from '@/features/catalog/components/variant-picker'
 import { MONEY_PATTERN, parseDecimal, QUANTITY_PATTERN } from '@/lib/format'
@@ -18,7 +18,7 @@ interface PurchaseForm {
   supplierId: string
   expectedDate: string
   notes: string
-  items: Array<{ variantId: string; name: string; quantity: string; unitCost: string }>
+  items: Array<{ variantId: string; name: string; quantity: string; unitCost: string; packaged: boolean }>
 }
 
 const FIELDS = ['supplierId', 'expectedDate', 'notes', 'items'] as const
@@ -56,6 +56,7 @@ function PurchaseFormContent({ onDone }: { onDone: () => void }) {
           name: z.string(),
           quantity: z.string().regex(QUANTITY_PATTERN, t('inventory.validation.quantity')),
           unitCost: z.string().regex(MONEY_PATTERN, t('inventory.validation.money')),
+          packaged: z.boolean(),
         }),
       )
       .min(1, t('inventory.itemsRequired')),
@@ -75,6 +76,7 @@ function PurchaseFormContent({ onDone }: { onDone: () => void }) {
           variantId: item.variantId,
           quantity: parseDecimal(item.quantity) ?? '0',
           unitCost: parseDecimal(item.unitCost) ?? '0',
+          packaged: item.packaged || undefined,
         })),
       }),
     onSuccess: async () => {
@@ -106,6 +108,7 @@ function PurchaseFormContent({ onDone }: { onDone: () => void }) {
                 name: option.displayName,
                 quantity: '1',
                 unitCost: option.costPrice != null ? String(option.costPrice) : '',
+                packaged: false,
               })
             }
           />
@@ -119,6 +122,11 @@ function PurchaseFormContent({ onDone }: { onDone: () => void }) {
                   <Trash2 aria-hidden="true" />
                 </Button>
               </div>
+              <CheckboxField
+                name={`items.${index}.packaged`}
+                label={t('inventory.purchases.packaged')}
+                description={t('inventory.purchases.packagedHint')}
+              />
             </div>
           ))}
           <TextareaField name="notes" label={t('inventory.notes')} />

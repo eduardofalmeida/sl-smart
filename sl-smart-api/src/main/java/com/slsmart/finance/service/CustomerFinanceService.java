@@ -52,7 +52,7 @@ public class CustomerFinanceService {
             ledger.charge(customer, sale.getId(), receivable.getId(), storeCredit, "Venda " + sale.getNumber());
         }
         if (sale.completed() && customer != null) {
-            ledger.earnFromSale(customer, sale.getId(), sale.getTotal());
+            ledger.earnFromSale(customer, sale.getId(), sale.totalWithoutServiceFee());
         }
         if (sale.completed()) {
             accrueCommission(sale);
@@ -89,7 +89,7 @@ public class CustomerFinanceService {
         if (percent == null || percent.signum() <= 0) {
             return;
         }
-        BigDecimal amount = sale.getTotal().multiply(percent).divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
+        BigDecimal amount = sale.totalWithoutServiceFee().multiply(percent).divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
         if (amount.signum() <= 0) {
             return;
         }

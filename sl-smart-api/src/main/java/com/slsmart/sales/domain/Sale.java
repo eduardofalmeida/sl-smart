@@ -67,6 +67,14 @@ public class Sale extends AuditableEntity {
     @Column(name = "surcharge_amount", nullable = false)
     private BigDecimal surchargeAmount;
 
+    /** Taxa de serviço da comanda, separada do acréscimo e já somada ao total (D-124). */
+    @Column(name = "service_fee_amount", nullable = false)
+    private BigDecimal serviceFeeAmount;
+
+    /** Garçom da taxa de serviço: quem abriu a comanda. */
+    @Column(name = "waiter_id")
+    private UUID waiterId;
+
     @Column(nullable = false)
     private BigDecimal total;
 
@@ -75,6 +83,10 @@ public class Sale extends AuditableEntity {
 
     @Column(name = "stock_applied", nullable = false)
     private boolean stockApplied;
+
+    /** Avisos de insumo insuficiente desta baixa (D-126); não são gravados, só voltam na resposta. */
+    @jakarta.persistence.Transient
+    private List<String> stockWarnings = new ArrayList<>();
 
     @Column(name = "cancelled_at")
     private Instant cancelledAt;
@@ -105,6 +117,7 @@ public class Sale extends AuditableEntity {
         this.subtotal = BigDecimal.ZERO.setScale(2);
         this.discountAmount = BigDecimal.ZERO.setScale(2);
         this.surchargeAmount = BigDecimal.ZERO.setScale(2);
+        this.serviceFeeAmount = BigDecimal.ZERO.setScale(2);
         this.total = BigDecimal.ZERO.setScale(2);
         this.changeAmount = BigDecimal.ZERO.setScale(2);
         this.stockApplied = false;
@@ -134,16 +147,35 @@ public class Sale extends AuditableEntity {
         if (discountAmount.compareTo(subtotal) > 0) {
             throw new BusinessRuleException("O desconto não pode ser maior que o subtotal.");
         }
-        this.total = subtotal.subtract(discountAmount).add(surchargeAmount);
+        this.total = subtotal.subtract(discountAmount).add(surchargeAmount).add(serviceFeeAmount);
         if (total.signum() < 0) {
             throw new BusinessRuleException("O total da venda não pode ser negativo.");
         }
+    }
+
+    /** Registra a taxa de serviço antes de {@link #applyTotals}. */
+    public void applyServiceFee(BigDecimal amount, UUID waiterId) {
+        BigDecimal value = CashSession.money(amount == null ? BigDecimal.ZERO : amount);
+        if (value.signum() < 0) {
+            throw new BusinessRuleException("A taxa de serviço não pode ser negativa.");
+        }
+        this.serviceFeeAmount = value;
+        this.waiterId = value.signum() > 0 ? waiterId : null;
+    }
+
+    /** Valor da venda sem a taxa de serviço: base de comissão e de pontos de fidelidade. */
+    public BigDecimal totalWithoutServiceFee() {
+        return total.subtract(serviceFeeAmount);
     }
 
     public Payment addPayment(PaymentMethod method, BigDecimal amount, BigDecimal receivedAmount) {
         Payment payment = new Payment(this, method, amount, receivedAmount);
         payments.add(payment);
         return payment;
+    }
+
+    public void addStockWarnings(List<String> warnings) {
+        stockWarnings.addAll(warnings);
     }
 
     public void markStockApplied() {

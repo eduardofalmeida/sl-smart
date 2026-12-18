@@ -60,9 +60,12 @@ class CashSessionServiceTest {
     private final UUID userId = UUID.randomUUID();
     private final UUID registerId = UUID.randomUUID();
 
+    @Mock
+    private com.slsmart.sales.repository.SaleRepository saleRepository;
+
     @BeforeEach
     void setUp() {
-        service = new CashSessionService(sessions, movements, registers, operators, crossTenantGuard, events,
+        service = new CashSessionService(sessions, movements, registers, operators, saleRepository, crossTenantGuard, events,
                 Clock.fixed(Instant.parse("2026-10-30T15:00:00Z"), ZoneOffset.UTC));
         TenantContext.enterTenant(tenantId);
         StoreContext.set(storeId);

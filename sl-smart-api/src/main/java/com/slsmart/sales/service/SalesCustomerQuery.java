@@ -45,6 +45,12 @@ public class SalesCustomerQuery {
     }
 
     @Transactional(readOnly = true)
+    public BigDecimal completedServiceFees(UUID tenantId, UUID storeId, Instant from, Instant to) {
+        BigDecimal total = sales.completedServiceFees(tenantId, storeId, from, to);
+        return total == null ? BigDecimal.ZERO.setScale(2) : total;
+    }
+
+    @Transactional(readOnly = true)
     public BigDecimal confirmedInflows(UUID tenantId, UUID storeId, Instant from, Instant to) {
         BigDecimal total = payments.confirmedInflows(tenantId, storeId, from, to);
         return total == null ? BigDecimal.ZERO.setScale(2) : total;

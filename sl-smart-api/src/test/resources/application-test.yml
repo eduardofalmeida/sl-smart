@@ -1,6 +1,13 @@
 slsmart:
   fiscal:
     provider: mock
+  security:
+    # Todos os testes de integração saem do mesmo IP (127.0.0.1) e fazem centenas de logins por minuto.
+    # O bloqueio continua coberto por PublicRateLimitFilterTest, com os limites padrão de produção.
+    rate-limit:
+      public-per-minute: 100000
+      auth-per-minute: 100000
+      phone-per-minute: 100000
 
 management:
   tracing:

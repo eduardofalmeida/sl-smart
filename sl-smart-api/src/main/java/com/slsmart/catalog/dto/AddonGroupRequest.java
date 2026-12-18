@@ -3,6 +3,8 @@ package com.slsmart.catalog.dto;
 import com.slsmart.shared.validation.Money;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -25,6 +27,9 @@ public record AddonGroupRequest(
             @Schema(description = "Identificador da opção existente; vazio para incluir.") UUID id,
             @NotBlank @Size(max = 80) String name,
             @NotNull @Money BigDecimal price,
-            Boolean active) {
+            Boolean active,
+            @Schema(description = "Insumo baixado do estoque a cada adicional vendido (D-126).") UUID ingredientVariantId,
+            @DecimalMin(value = "0", inclusive = false) @Digits(integer = 10, fraction = 4)
+            BigDecimal ingredientQuantity) {
     }
 }

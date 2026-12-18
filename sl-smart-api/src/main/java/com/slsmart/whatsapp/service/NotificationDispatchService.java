@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -50,7 +51,8 @@ public class NotificationDispatchService {
         this.clock = clock;
     }
 
-    @Transactional
+    /** Chamado após o commit do pedido: precisa de transação própria (D-128). */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void enqueueAndSend(DeliveryNotifyEvent event) {
         String body = templates.render(event.templateCode(), variables(event.orderId()));
         NotificationLog row = logs.saveAndFlush(new NotificationLog(event.tenantId(), event.storeId(), event.orderId(),
@@ -66,6 +68,21 @@ public class NotificationDispatchService {
                 StoreContext.requireStoreId(), null, templateCode, destination, body, clock.instant()));
         attempt(row);
         return row.getId();
+    }
+
+    /** Texto já pronto (resumo do dia, D-128): entra na fila com o código do modelo e tenta enviar. */
+    @Transactional
+    public UUID enqueueText(String templateCode, String destination, String body) {
+        String text = body.length() > 2000 ? body.substring(0, 1997) + "..." : body;
+        NotificationLog row = logs.saveAndFlush(new NotificationLog(TenantContext.requireTenantId(),
+                StoreContext.requireStoreId(), null, templateCode, destination, text, clock.instant()));
+        attempt(row);
+        return row.getId();
+    }
+
+    @Transactional
+    public String renderText(String templateCode, Map<String, String> variables) {
+        return templates.render(templateCode, variables);
     }
 
     @Transactional

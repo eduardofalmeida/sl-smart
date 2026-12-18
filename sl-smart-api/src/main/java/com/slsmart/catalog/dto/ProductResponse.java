@@ -21,6 +21,8 @@ public record ProductResponse(
         BigDecimal minStock,
         boolean ageRestricted,
         boolean sendToKitchen,
+        String kitchenStationCode,
+        boolean serviceFeeExempt,
         String ncm,
         String cest,
         String cfop,
@@ -45,11 +47,15 @@ public record ProductResponse(
             BigDecimal marginPercent,
             boolean active,
             List<String> barcodes,
-            List<RecipeItem> recipe) {
+            List<RecipeItem> recipe,
+            MeasureUnit purchaseUnit,
+            BigDecimal purchaseFactor) {
     }
 
+    /** {@code quantity} na unidade do insumo; {@code inputUnit}/{@code inputQuantity} como o usuário digitou (D-126). */
     public record RecipeItem(UUID ingredientVariantId, String ingredientName, MeasureUnit unit, BigDecimal quantity,
-                             BigDecimal unitCost, BigDecimal totalCost) {
+                             BigDecimal unitCost, BigDecimal totalCost, MeasureUnit inputUnit,
+                             BigDecimal inputQuantity) {
     }
 
     public record ComboItem(UUID variantId, String name, MeasureUnit unit, BigDecimal quantity, BigDecimal unitPrice) {

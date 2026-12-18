@@ -13,6 +13,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpMethod;
 
 @IntegrationTest
 class ExperienceOfflineIntegrationTest {
@@ -57,12 +58,24 @@ class ExperienceOfflineIntegrationTest {
         Response missing = api.get("/api/v1/public/tables/missingtokenxxxx", null);
         assertThat(missing.status()).isEqualTo(404);
 
-        Response ordered = api.post("/api/v1/public/tables/" + qrToken + "/orders", null, Map.of(
+        Map<String, Object> order = Map.of(
                 "guestName", "Ana",
-                "items", List.of(Map.of("variantId", dishId, "quantity", "1"))));
+                "items", List.of(Map.of("variantId", dishId, "quantity", "1")));
+        String orderPath = "/api/v1/public/tables/" + qrToken + "/orders";
+        Response withoutKey = api.post(orderPath, null, order);
+        assertThat(withoutKey.status()).isEqualTo(400);
+        assertThat(withoutKey.code()).isEqualTo("VALIDATION_ERROR");
+
+        Map<String, String> keyed = Map.of("Idempotency-Key", "qr-order-" + qrToken);
+        Response ordered = api.call(HttpMethod.POST, orderPath, null, order, keyed);
         assertThat(ordered.status()).as(ordered.body().toString()).isEqualTo(201);
         assertThat(ordered.text("status")).isEqualTo("OPEN");
         assertThat(ordered.body().path("items")).hasSize(1);
+
+        Response orderReplay = api.call(HttpMethod.POST, orderPath, null, order, keyed);
+        assertThat(orderReplay.status()).as(orderReplay.body().toString()).isEqualTo(201);
+        assertThat(orderReplay.text("id")).isEqualTo(ordered.text("id"));
+        assertThat(orderReplay.body().path("items")).hasSize(1);
 
         Response snapshot = api.get("/api/v1/offline/snapshot", token, storeId);
         assertThat(snapshot.status()).as(snapshot.body().toString()).isEqualTo(200);
@@ -108,7 +121,8 @@ class ExperienceOfflineIntegrationTest {
 
         Response queries = api.get("/api/v1/assistant/queries", token, storeId);
         assertThat(queries.status()).isEqualTo(200);
-        assertThat(queries.body()).hasSize(6);
+        assertThat(queries.body()).hasSize(7);
+        assertThat(queries.body().findValuesAsText("key")).contains("MARGIN_ABC");
 
         Response asked = api.post("/api/v1/assistant/ask", token, Map.of("key", "SALES_TODAY"), storeId);
         assertThat(asked.status()).as(asked.body().toString()).isEqualTo(200);

@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.when;
 
+import com.slsmart.catalog.service.KitchenRoutingQuery;
 import com.slsmart.dining.domain.Tab;
 import com.slsmart.dining.domain.TabItem;
 import com.slsmart.dining.domain.TabType;
@@ -42,6 +43,8 @@ class KitchenTicketServiceTest {
     @Mock
     private DiningQuery dining;
     @Mock
+    private KitchenRoutingQuery routing;
+    @Mock
     private CrossTenantGuard crossTenantGuard;
     @Mock
     private ApplicationEventPublisher events;
@@ -52,12 +55,12 @@ class KitchenTicketServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new KitchenTicketService(tickets, stations, dining, crossTenantGuard, events,
+        service = new KitchenTicketService(tickets, stations, dining, routing, crossTenantGuard, events,
                 Clock.fixed(Instant.parse("2026-10-30T15:00:00Z"), ZoneOffset.UTC));
         TenantContext.enterTenant(tenantId);
         StoreContext.set(storeId);
         when(tickets.saveAndFlush(any(KitchenTicket.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(tickets.save(any(KitchenTicket.class))).thenAnswer(inv -> inv.getArgument(0));
+        org.mockito.Mockito.lenient().when(tickets.save(any(KitchenTicket.class))).thenAnswer(inv -> inv.getArgument(0));
     }
 
     @AfterEach
@@ -70,6 +73,8 @@ class KitchenTicketServiceTest {
     void openAdvanceFlagAndListHideDelivered() {
         KitchenStation station = new KitchenStation(tenantId, storeId, "Cozinha", "KITCHEN", 15, 0);
         when(stations.defaultStation()).thenReturn(station);
+        when(stations.activeByCode()).thenReturn(java.util.Map.of());
+        when(routing.stationPreferences(any())).thenReturn(java.util.Map.of());
         when(stations.load(station.getId())).thenReturn(station);
         when(dining.tabNumber(any())).thenReturn("C-1");
         when(dining.tableName(any())).thenReturn("Mesa 1");
@@ -99,5 +104,62 @@ class KitchenTicketServiceTest {
         assertThat(service.list(null)).hasSize(1);
         service.advance(ticket.getId(), KitchenItemStatus.DELIVERED);
         assertThat(service.list(null)).isEmpty();
+    }
+
+    @Test
+    void groupsItemsInOneTicketPerStationFollowingProductThenCategoryThenDefault() {
+        KitchenStation kitchen = new KitchenStation(tenantId, storeId, "Cozinha", "KITCHEN", 15, 0);
+        KitchenStation bar = new KitchenStation(tenantId, storeId, "Bar", "BAR", 8, 3);
+        KitchenStation grill = new KitchenStation(tenantId, storeId, "Churrasqueira", "GRILL", 20, 1);
+        when(stations.activeByCode()).thenReturn(java.util.Map.of("KITCHEN", kitchen, "BAR", bar, "GRILL", grill));
+        when(stations.defaultStation()).thenReturn(kitchen);
+        UUID dish = UUID.randomUUID();
+        UUID drink = UUID.randomUUID();
+        UUID steak = UUID.randomUUID();
+        UUID dessert = UUID.randomUUID();
+        when(routing.stationPreferences(any())).thenReturn(java.util.Map.of(
+                dish, List.of(),
+                drink, List.of("BAR", "KITCHEN"),
+                steak, List.of("PIZZA", "GRILL"),
+                dessert, List.of("INEXISTENTE")));
+        Tab tab = new Tab(tenantId, storeId, TabType.STANDALONE, "C-2", null, UUID.randomUUID(), null, null, null, 1,
+                null);
+        TabItem dishItem = tab.addItem(UUID.randomUUID(), dish, "Prato", BigDecimal.ONE, BigDecimal.TEN, null, true);
+        TabItem drinkItem = tab.addItem(UUID.randomUUID(), drink, "Caipirinha", BigDecimal.ONE, BigDecimal.TEN, null, true);
+        TabItem steakItem = tab.addItem(UUID.randomUUID(), steak, "Picanha", BigDecimal.ONE, BigDecimal.TEN, null, true);
+        TabItem dessertItem = tab.addItem(UUID.randomUUID(), dessert, "Pudim", BigDecimal.ONE, BigDecimal.TEN, null, true);
+        Instant now = Instant.parse("2026-10-30T15:00:00Z");
+
+        service.openTickets(tab, List.of(dishItem, drinkItem, steakItem, dessertItem), null, now);
+
+        org.mockito.ArgumentCaptor<KitchenTicket> saved = org.mockito.ArgumentCaptor.forClass(KitchenTicket.class);
+        org.mockito.Mockito.verify(tickets, org.mockito.Mockito.times(3)).saveAndFlush(saved.capture());
+        java.util.Map<UUID, List<String>> names = new java.util.HashMap<>();
+        saved.getAllValues().forEach(ticket -> names.put(ticket.getStationId(),
+                ticket.getItems().stream().map(row -> row.getDisplayName()).toList()));
+        assertThat(names.get(kitchen.getId())).containsExactly("Prato", "Pudim");
+        assertThat(names.get(bar.getId())).containsExactly("Caipirinha");
+        assertThat(names.get(grill.getId())).containsExactly("Picanha");
+        org.mockito.Mockito.verify(stations, org.mockito.Mockito.times(1)).defaultStation();
+    }
+
+    @Test
+    void explicitStationReceivesEveryItemAndEmptySendDoesNothing() {
+        KitchenStation bar = new KitchenStation(tenantId, storeId, "Bar", "BAR", 8, 3);
+        when(stations.requireActive(bar.getId())).thenReturn(bar);
+        Tab tab = new Tab(tenantId, storeId, TabType.STANDALONE, "C-3", null, UUID.randomUUID(), null, null, null, 1,
+                null);
+        TabItem first = tab.addItem(UUID.randomUUID(), UUID.randomUUID(), "Prato", BigDecimal.ONE, BigDecimal.TEN, null, true);
+        TabItem second = tab.addItem(UUID.randomUUID(), UUID.randomUUID(), "Drink", BigDecimal.ONE, BigDecimal.TEN, null, true);
+        Instant now = Instant.parse("2026-10-30T15:00:00Z");
+
+        service.openTickets(tab, List.of(), null, now);
+        service.openTickets(tab, List.of(first, second), bar.getId(), now);
+
+        org.mockito.ArgumentCaptor<KitchenTicket> saved = org.mockito.ArgumentCaptor.forClass(KitchenTicket.class);
+        org.mockito.Mockito.verify(tickets).saveAndFlush(saved.capture());
+        assertThat(saved.getValue().getStationId()).isEqualTo(bar.getId());
+        assertThat(saved.getValue().getItems()).hasSize(2);
+        org.mockito.Mockito.verifyNoInteractions(routing);
     }
 }

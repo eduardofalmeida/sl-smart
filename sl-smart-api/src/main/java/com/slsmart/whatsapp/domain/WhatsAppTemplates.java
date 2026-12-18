@@ -12,6 +12,9 @@ public final class WhatsAppTemplates {
     public static final String CUSTOMER_DELIVERED = "CUSTOMER_DELIVERED";
     public static final String CUSTOMER_CANCELLED = "CUSTOMER_CANCELLED";
     public static final String CAMPAIGN = "CAMPAIGN";
+    public static final String DAILY_FINANCIAL = "DAILY_FINANCIAL";
+    public static final String DAILY_STOCK = "DAILY_STOCK";
+    public static final String DAILY_OPERATIONS = "DAILY_OPERATIONS";
 
     private WhatsAppTemplates() {
     }

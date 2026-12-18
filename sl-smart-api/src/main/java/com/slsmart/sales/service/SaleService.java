@@ -3,12 +3,12 @@ package com.slsmart.sales.service;
 import com.slsmart.cash.domain.CashSession;
 import com.slsmart.cash.service.CashSessionService;
 import com.slsmart.catalog.domain.Addon;
-import com.slsmart.customers.domain.Customer;
-import com.slsmart.customers.service.CustomerService;
-import com.slsmart.finance.service.CustomerFinanceService;
 import com.slsmart.catalog.domain.AddonGroup;
 import com.slsmart.catalog.dto.StoreItem;
 import com.slsmart.catalog.service.CatalogPosQuery;
+import com.slsmart.customers.domain.Customer;
+import com.slsmart.customers.service.CustomerService;
+import com.slsmart.finance.service.CustomerFinanceService;
 import com.slsmart.identity.domain.AppUser;
 import com.slsmart.inventory.domain.DocumentNumbers;
 import com.slsmart.inventory.domain.StockReason;
@@ -22,15 +22,17 @@ import com.slsmart.sales.domain.PaymentTransaction;
 import com.slsmart.sales.domain.PaymentTransactionType;
 import com.slsmart.sales.domain.Sale;
 import com.slsmart.sales.domain.SaleItem;
+import com.slsmart.sales.domain.SaleItemAddon;
 import com.slsmart.sales.domain.SaleStatus;
-import com.slsmart.sales.payments.PaymentProvider;
 import com.slsmart.sales.dto.CancelSaleRequest;
 import com.slsmart.sales.dto.PaySaleRequest;
 import com.slsmart.sales.dto.SaleItemRequest;
 import com.slsmart.sales.dto.SalePaymentRequest;
 import com.slsmart.sales.dto.SaleRequest;
 import com.slsmart.sales.dto.SaleResponse;
+import com.slsmart.sales.dto.ServiceCharge;
 import com.slsmart.sales.dto.TabCloseLine;
+import com.slsmart.sales.payments.PaymentProvider;
 import com.slsmart.sales.repository.PaymentRepository;
 import com.slsmart.sales.repository.PaymentTransactionRepository;
 import com.slsmart.sales.repository.SaleRepository;
@@ -136,7 +138,8 @@ public class SaleService {
     @Transactional
     public SaleResponse completeFromTab(UUID tabId, List<TabCloseLine> lines, List<SalePaymentRequest> payments,
                                         BigDecimal discount, BigDecimal surcharge, UUID customerId,
-                                        String customerDocument, String notes, String pin) {
+                                        String customerDocument, String notes, String pin,
+                                        ServiceCharge serviceCharge) {
         if (lines == null || lines.isEmpty()) {
             throw new BusinessRuleException("Informe ao menos um item para faturar.");
         }
@@ -150,6 +153,8 @@ public class SaleService {
         attachCustomer(sale, customerId, customerDocument);
         sale.linkTab(tabId);
         addLockedItems(sale, lines);
+        ServiceCharge charge = serviceCharge == null ? ServiceCharge.none() : serviceCharge;
+        sale.applyServiceFee(charge.amount(), charge.waiterId());
         sale.applyTotals(discount, surcharge);
         operators.assertDiscount(user, sale.getDiscountAmount(), sale.getSubtotal(), pin);
         addPayments(sale, payments);
@@ -389,7 +394,7 @@ public class SaleService {
         }
         List<LedgerCommand> commands = stockCommands(sale, StockReason.SALE);
         if (!commands.isEmpty()) {
-            ledger.applyAll(commands);
+            sale.addStockWarnings(ledger.applySale(sale.getStoreId(), commands));
         }
         sale.markStockApplied();
     }
@@ -404,7 +409,9 @@ public class SaleService {
     private List<LedgerCommand> stockCommands(Sale sale, StockReason reason) {
         Map<UUID, BigDecimal> totals = new HashMap<>();
         for (SaleItem item : sale.getItems()) {
-            for (CatalogPosQuery.StockImpact impact : catalog.stockImpacts(item.getVariantId(), item.getQuantity())) {
+            List<UUID> addonIds = item.getAddons().stream().map(SaleItemAddon::getAddonId).toList();
+            for (CatalogPosQuery.StockImpact impact
+                    : catalog.stockImpacts(item.getVariantId(), item.getQuantity(), addonIds)) {
                 totals.merge(impact.variantId(), impact.quantity(), BigDecimal::add);
             }
         }

@@ -10,7 +10,5 @@ public record PublicTableResponse(
         String qrToken,
         String storeSlug,
         String storeName,
-        UUID openTabId,
-        String openTabNumber,
         List<StoreItem> menu) {
 }

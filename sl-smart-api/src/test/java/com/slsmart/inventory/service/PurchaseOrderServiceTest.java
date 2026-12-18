@@ -61,6 +61,8 @@ class PurchaseOrderServiceTest {
     private CrossTenantGuard crossTenantGuard;
     @Mock
     private ApplicationEventPublisher events;
+    @Mock
+    private VariantSupplierService variantSuppliers;
 
     private PurchaseOrderService service;
     private final UUID tenantId = UUID.randomUUID();
@@ -71,7 +73,7 @@ class PurchaseOrderServiceTest {
     @BeforeEach
     void setUp() {
         service = new PurchaseOrderService(repository, suppliers, catalog, ledger, queries, finance, crossTenantGuard,
-                events, Clock.fixed(Instant.parse("2026-10-30T15:00:00Z"), ZoneOffset.UTC));
+                events, Clock.fixed(Instant.parse("2026-10-30T15:00:00Z"), ZoneOffset.UTC), variantSuppliers);
         TenantContext.enterTenant(tenantId);
         StoreContext.set(storeId);
         supplier = new Supplier(tenantId, "Ambev", null, null, null, null, null, null);

@@ -53,6 +53,17 @@ class KitchenStationServiceTest {
     }
 
     @Test
+    void activeByCodeIgnoresInactiveStations() {
+        KitchenStation kitchen = new KitchenStation(tenantId, storeId, "Cozinha", "KITCHEN", 15, 0);
+        KitchenStation bar = new KitchenStation(tenantId, storeId, "Bar", "BAR", 8, 3);
+        bar.deactivate();
+        when(stations.countByStoreId(storeId)).thenReturn(2L);
+        when(stations.findByStoreIdOrderBySortOrderAscNameAsc(storeId)).thenReturn(List.of(kitchen, bar));
+
+        assertThat(service.activeByCode()).containsOnlyKeys("KITCHEN").containsEntry("KITCHEN", kitchen);
+    }
+
+    @Test
     void seedsOnFirstListAndRejectsDuplicate() {
         when(stations.countByStoreId(storeId)).thenReturn(0L);
         when(stations.findByStoreIdOrderBySortOrderAscNameAsc(storeId)).thenReturn(List.of(

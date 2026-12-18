@@ -57,7 +57,8 @@ public class StockBalance extends AuditableEntity {
         BigDecimal incoming = qty.setScale(QTY_SCALE, RoundingMode.HALF_UP);
         if (unitCost != null) {
             BigDecimal cost = unitCost.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-            if (quantity.compareTo(BigDecimal.ZERO) == 0) {
+            // Saldo zerado ou negativo (venda com insumo insuficiente, D-126): o custo da entrada vira a média.
+            if (quantity.compareTo(BigDecimal.ZERO) <= 0) {
                 avgCost = cost;
             } else {
                 avgCost = quantity.multiply(avgCost).add(incoming.multiply(cost))

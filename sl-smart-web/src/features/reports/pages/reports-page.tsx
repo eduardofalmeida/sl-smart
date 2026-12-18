@@ -29,6 +29,7 @@ const KINDS: ReportKind[] = [
   'FINANCE',
   'DELIVERY',
   'COMMISSIONS',
+  'SERVICE_FEES',
   'AUDIT',
 ]
 

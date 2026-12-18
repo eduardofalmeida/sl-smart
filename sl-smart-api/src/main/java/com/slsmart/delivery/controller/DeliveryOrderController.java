@@ -2,6 +2,7 @@ package com.slsmart.delivery.controller;
 
 import com.slsmart.delivery.domain.DeliveryStatus;
 import com.slsmart.delivery.dto.DeliveryActionRequest;
+import com.slsmart.delivery.dto.DeliveryStepBackRequest;
 import com.slsmart.delivery.dto.DeliveryResponses;
 import com.slsmart.delivery.service.DeliveryOrderService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -78,6 +79,12 @@ public class DeliveryOrderController {
     public DeliveryResponses.Order deliver(@PathVariable UUID id, @Valid @RequestBody(required = false)
                                            DeliveryActionRequest request) {
         return orders.deliver(id, request);
+    }
+
+    @PostMapping("/{id}/step-back")
+    @Operation(summary = "Voltar uma etapa com motivo (preparo, pronto ou despacho)")
+    public DeliveryResponses.Order stepBack(@PathVariable UUID id, @Valid @RequestBody DeliveryStepBackRequest request) {
+        return orders.stepBack(id, request);
     }
 
     @PostMapping("/{id}/cancel")

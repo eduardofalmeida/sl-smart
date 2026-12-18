@@ -95,6 +95,8 @@ export interface Dre {
   expenses: string
   profit: string
   commissions: string
+  /** Taxa de serviço, já dentro de revenue (D-124). */
+  serviceFees?: string
 }
 
 export interface AgingBucket {

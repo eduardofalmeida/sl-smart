@@ -9,6 +9,7 @@ import com.slsmart.customers.dto.CustomerExportResponse;
 import com.slsmart.customers.dto.CustomerPickerResponse;
 import com.slsmart.customers.dto.CustomerRequest;
 import com.slsmart.customers.dto.CustomerResponse;
+import com.slsmart.customers.dto.QuickCustomerRequest;
 import com.slsmart.customers.repository.CustomerAddressRepository;
 import com.slsmart.customers.repository.CustomerCreditRepository;
 import com.slsmart.customers.repository.CustomerRepository;
@@ -26,6 +27,7 @@ import com.slsmart.shared.exception.ErrorDetail;
 import com.slsmart.shared.privacy.PersonalDataErasure;
 import com.slsmart.shared.tenant.CrossTenantGuard;
 import com.slsmart.shared.tenant.TenantContext;
+import com.slsmart.shared.validation.BrazilianDocuments;
 import com.slsmart.shared.validation.CnpjValidator;
 import com.slsmart.shared.validation.Normalizers;
 import com.slsmart.shared.web.PageResponse;
@@ -123,6 +125,47 @@ public class CustomerService {
         events.publishEvent(AuditEvent.of(AuditActions.CUSTOMER_CREATED).entity(ENTITY, customer.getId())
                 .change(null, auditView(customer)).build());
         return response;
+    }
+
+    /**
+     * Cadastro rápido do balcão ou da comanda (D-121): nome, telefone válido e CPF opcional com dígitos
+     * verificadores. Recusa telefone ou CPF já cadastrados para não duplicar o cliente; quem opera deve
+     * buscá-lo e vinculá-lo. Limite de fiado nasce zerado e o consentimento de marketing, desligado.
+     */
+    @Transactional
+    public CustomerPickerResponse quickCreate(QuickCustomerRequest request) {
+        UUID tenantId = TenantContext.requireTenantId();
+        String name = Normalizers.text(request.name());
+        String phone = Normalizers.phone(request.phone());
+        if (name == null) {
+            throw new BusinessRuleException("Informe o nome do cliente.");
+        }
+        if (!BrazilianDocuments.isValidPhone(phone)) {
+            throw invalid("phone", "Informe um telefone com DDD válido.");
+        }
+        String cpf = Normalizers.text(request.document()) == null ? null
+                : CnpjValidator.normalize(request.document().trim());
+        if (cpf != null && !BrazilianDocuments.isValidCpf(cpf)) {
+            throw invalid("document", "Informe um CPF válido.");
+        }
+        if (findByPhone(tenantId, phone) != null) {
+            throw new ApiException(ErrorCode.DUPLICATE_VALUE, "Já existe um cliente com este telefone.",
+                    List.of(new ErrorDetail("phone", "Busque o cliente pelo telefone para vinculá-lo.", "Duplicate")));
+        }
+        ensureDocumentAvailable(tenantId, cpf, null);
+        Customer customer = customers.saveAndFlush(new Customer(tenantId, name, cpf, null, phone, null, null,
+                false, clock.instant()));
+        loyalty.save(new LoyaltyAccount(tenantId, customer.getId()));
+        Map<String, Object> view = auditView(customer);
+        view.put("source", "QUICK");
+        events.publishEvent(AuditEvent.of(AuditActions.CUSTOMER_CREATED).entity(ENTITY, customer.getId())
+                .change(null, view).build());
+        return toPicker(customer);
+    }
+
+    private static ApiException invalid(String field, String message) {
+        return new ApiException(ErrorCode.VALIDATION_ERROR, message,
+                List.of(new ErrorDetail(field, message, "Invalid")));
     }
 
     /**

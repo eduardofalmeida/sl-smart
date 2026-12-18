@@ -2,10 +2,13 @@ package com.slsmart.catalog.service;
 
 import com.slsmart.catalog.domain.Addon;
 import com.slsmart.catalog.domain.AddonGroup;
+import com.slsmart.catalog.domain.ProductType;
 import com.slsmart.catalog.dto.AddonGroupRequest;
 import com.slsmart.catalog.dto.AddonGroupResponse;
 import com.slsmart.catalog.mapper.CatalogMapper;
 import com.slsmart.catalog.repository.AddonGroupRepository;
+import com.slsmart.catalog.repository.ProductVariantRepository;
+import com.slsmart.catalog.repository.VariantRef;
 import com.slsmart.shared.audit.AuditActions;
 import com.slsmart.shared.audit.AuditEvent;
 import com.slsmart.shared.domain.Versions;
@@ -46,10 +49,12 @@ public class AddonGroupService {
     private final CatalogMapper mapper;
     private final CrossTenantGuard crossTenantGuard;
     private final ApplicationEventPublisher events;
+    private final ProductVariantRepository variants;
 
     public AddonGroupService(AddonGroupRepository repository, CatalogMapper mapper, CrossTenantGuard crossTenantGuard,
-                             ApplicationEventPublisher events) {
+                             ApplicationEventPublisher events, ProductVariantRepository variants) {
         this.repository = repository;
+        this.variants = variants;
         this.mapper = mapper;
         this.crossTenantGuard = crossTenantGuard;
         this.events = events;
@@ -62,9 +67,11 @@ public class AddonGroupService {
         for (Object[] row : repository.countProductsByGroup(tenantId)) {
             counts.put((UUID) row[0], (Long) row[1]);
         }
-        return repository.findAllByTenantId(tenantId, Sort.by("name")).stream()
+        List<AddonGroupResponse> groups = repository.findAllByTenantId(tenantId, Sort.by("name")).stream()
                 .map(group -> mapper.toAddonGroupResponse(group, counts.getOrDefault(group.getId(), 0L)))
                 .toList();
+        Map<UUID, String> names = ingredientNames(groups);
+        return groups.stream().map(group -> group.withIngredientNames(names)).toList();
     }
 
     @Transactional(readOnly = true)
@@ -77,6 +84,7 @@ public class AddonGroupService {
         UUID tenantId = TenantContext.requireTenantId();
         String name = request.name().trim();
         validate(request, null);
+        validateIngredients(request);
         ensureNameAvailable(tenantId, name, null);
         AddonGroup group = new AddonGroup(tenantId, name, Normalizers.text(request.description()),
                 request.minSelect(), request.maxSelect());
@@ -94,6 +102,7 @@ public class AddonGroupService {
         Versions.ensure(group, request.version());
         String name = request.name().trim();
         validate(request, group);
+        validateIngredients(request);
         ensureNameAvailable(group.getTenantId(), name, id);
         AddonGroupResponse before = toResponse(group);
         group.update(name, Normalizers.text(request.description()), request.minSelect(), request.maxSelect());
@@ -166,6 +175,38 @@ public class AddonGroupService {
                 .orElseThrow(() -> crossTenantGuard.notFound(ENTITY, id, RESOURCE));
     }
 
+    /** Insumo do adicional (D-126): variação existente de produto simples, com quantidade informada. */
+    private void validateIngredients(AddonGroupRequest request) {
+        List<ErrorDetail> errors = new ArrayList<>();
+        Set<UUID> ids = request.options().stream().map(AddonGroupRequest.Option::ingredientVariantId)
+                .filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<UUID, VariantRef> refs = ids.isEmpty() ? Map.of()
+                : variants.findRefs(TenantContext.requireTenantId(), ids).stream()
+                        .collect(Collectors.toMap(VariantRef::variantId, Function.identity()));
+        for (int i = 0; i < request.options().size(); i++) {
+            AddonGroupRequest.Option option = request.options().get(i);
+            if ((option.ingredientVariantId() == null) != (option.ingredientQuantity() == null)) {
+                errors.add(new ErrorDetail("options[" + i + "].ingredientQuantity",
+                        "Informe o insumo e a quantidade baixada.", "Ingredient"));
+                continue;
+            }
+            if (option.ingredientVariantId() == null) {
+                continue;
+            }
+            VariantRef ref = refs.get(option.ingredientVariantId());
+            if (ref == null) {
+                errors.add(new ErrorDetail("options[" + i + "].ingredientVariantId", "Insumo não encontrado.",
+                        "NotFound"));
+            } else if (ref.productType() != ProductType.STANDARD) {
+                errors.add(new ErrorDetail("options[" + i + "].ingredientVariantId",
+                        "Combos não podem ser insumo de adicional.", "Combo"));
+            }
+        }
+        if (!errors.isEmpty()) {
+            throw new ApiException(ErrorCode.VALIDATION_ERROR, "Um ou mais campos estão inválidos.", errors);
+        }
+    }
+
     private static void validate(AddonGroupRequest request, AddonGroup existing) {
         List<ErrorDetail> errors = new ArrayList<>();
         if (request.minSelect() > request.maxSelect()) {
@@ -211,15 +252,31 @@ public class AddonGroupService {
             AddonGroupRequest.Option option = options.get(i);
             boolean active = !Boolean.FALSE.equals(option.active());
             if (option.id() == null) {
-                group.addOption(option.name().trim(), option.price(), active, i);
+                group.addOption(option.name().trim(), option.price(), active, i)
+                        .useIngredient(option.ingredientVariantId(), option.ingredientQuantity());
             } else {
-                existing.get(option.id()).update(option.name().trim(), option.price(), active, i);
+                Addon current = existing.get(option.id());
+                current.update(option.name().trim(), option.price(), active, i);
+                current.useIngredient(option.ingredientVariantId(), option.ingredientQuantity());
             }
         }
         group.getOptions().sort((a, b) -> Integer.compare(a.getSortOrder(), b.getSortOrder()));
     }
 
     private AddonGroupResponse toResponse(AddonGroup group) {
-        return mapper.toAddonGroupResponse(group, repository.countProducts(group.getTenantId(), group.getId()));
+        AddonGroupResponse response = mapper.toAddonGroupResponse(group,
+                repository.countProducts(group.getTenantId(), group.getId()));
+        return response.withIngredientNames(ingredientNames(List.of(response)));
+    }
+
+    private Map<UUID, String> ingredientNames(List<AddonGroupResponse> groups) {
+        Set<UUID> ids = groups.stream().flatMap(group -> group.options().stream())
+                .map(AddonGroupResponse.Option::ingredientVariantId).filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        return variants.findRefs(TenantContext.requireTenantId(), ids).stream()
+                .collect(Collectors.toMap(VariantRef::variantId, VariantRef::displayName));
     }
 }

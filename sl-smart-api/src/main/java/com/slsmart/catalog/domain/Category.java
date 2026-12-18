@@ -35,6 +35,12 @@ public class Category extends AuditableEntity {
     @Column(nullable = false)
     private boolean active;
 
+    @Column(name = "kitchen_station_code")
+    private String kitchenStationCode;
+
+    @Column(name = "service_fee_exempt", nullable = false)
+    private boolean serviceFeeExempt;
+
     public Category(UUID tenantId, UUID parentId, String name, String description, int sortOrder) {
         this.tenantId = tenantId;
         this.active = true;
@@ -46,6 +52,16 @@ public class Category extends AuditableEntity {
         this.name = name;
         this.description = description;
         this.sortOrder = sortOrder;
+    }
+
+    /** Código da estação do KDS (por loja) que recebe os itens desta categoria; nulo usa a padrão (D-122). */
+    public void assignKitchenStation(String code) {
+        this.kitchenStationCode = code;
+    }
+
+    /** Itens desta categoria (e das subcategorias) não entram na base da taxa de serviço (D-124). */
+    public void setServiceFeeExempt(boolean exempt) {
+        this.serviceFeeExempt = exempt;
     }
 
     public boolean isRoot() {

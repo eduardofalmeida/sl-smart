@@ -22,9 +22,13 @@ public record SaleResponse(
         BigDecimal subtotal,
         BigDecimal discountAmount,
         BigDecimal surchargeAmount,
+        BigDecimal serviceFeeAmount,
+        UUID waiterId,
         BigDecimal total,
         BigDecimal changeAmount,
         boolean stockApplied,
+        @io.swagger.v3.oas.annotations.media.Schema(description = "Insumos que faltaram nesta venda (D-126).")
+        List<String> stockWarnings,
         Instant cancelledAt,
         String cancelReason,
         List<Item> items,

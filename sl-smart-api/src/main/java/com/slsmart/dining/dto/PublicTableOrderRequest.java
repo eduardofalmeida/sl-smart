@@ -7,5 +7,5 @@ import java.util.List;
 
 public record PublicTableOrderRequest(
         @Size(max = 120) String guestName,
-        @NotEmpty List<@Valid TabItemRequest> items) {
+        @NotEmpty @Size(max = 50) List<@Valid TabItemRequest> items) {
 }

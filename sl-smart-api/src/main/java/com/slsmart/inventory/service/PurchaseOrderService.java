@@ -1,5 +1,9 @@
 package com.slsmart.inventory.service;
 
+import com.slsmart.catalog.dto.PurchasePackaging;
+import com.slsmart.catalog.dto.StockableVariant;
+import com.slsmart.catalog.service.CatalogStockQuery;
+import com.slsmart.finance.service.CustomerFinanceService;
 import com.slsmart.inventory.domain.DocumentNumbers;
 import com.slsmart.inventory.domain.PurchaseOrder;
 import com.slsmart.inventory.domain.PurchaseOrderItem;
@@ -9,7 +13,6 @@ import com.slsmart.inventory.dto.PurchaseOrderRequest;
 import com.slsmart.inventory.dto.PurchaseOrderResponse;
 import com.slsmart.inventory.dto.ReceivePurchaseRequest;
 import com.slsmart.inventory.repository.PurchaseOrderRepository;
-import com.slsmart.finance.service.CustomerFinanceService;
 import com.slsmart.shared.audit.AuditActions;
 import com.slsmart.shared.audit.AuditEvent;
 import com.slsmart.shared.domain.Versions;
@@ -20,7 +23,6 @@ import com.slsmart.shared.tenant.TenantContext;
 import com.slsmart.shared.validation.Normalizers;
 import com.slsmart.shared.web.PageResponse;
 import com.slsmart.shared.web.Pageables;
-import com.slsmart.catalog.service.CatalogStockQuery;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.util.HashSet;
@@ -53,11 +55,14 @@ public class PurchaseOrderService {
     private final CrossTenantGuard crossTenantGuard;
     private final ApplicationEventPublisher events;
     private final Clock clock;
+    private final VariantSupplierService variantSuppliers;
 
     public PurchaseOrderService(PurchaseOrderRepository repository, SupplierService suppliers,
                                 CatalogStockQuery catalog, StockLedger ledger, StockQueryService queries,
                                 CustomerFinanceService finance, CrossTenantGuard crossTenantGuard,
-                                ApplicationEventPublisher events, Clock clock) {
+                                ApplicationEventPublisher events, Clock clock,
+                                VariantSupplierService variantSuppliers) {
+        this.variantSuppliers = variantSuppliers;
         this.repository = repository;
         this.suppliers = suppliers;
         this.catalog = catalog;
@@ -148,8 +153,9 @@ public class PurchaseOrderService {
                 throw new BusinessRuleException("Quantidade recebida maior que o saldo do item.");
             }
             item.receive(line.quantity());
-            return new LedgerCommand(order.getStoreId(), item.getVariantId(), StockReason.PURCHASE, line.quantity(),
-                    item.getUnitCost(), line.lotCode(), line.expiryDate(), null, order.getNumber(), ENTITY,
+            variantSuppliers.recordReceipt(order.getSupplierId(), item.getVariantId(), item.stockUnitCost());
+            return new LedgerCommand(order.getStoreId(), item.getVariantId(), StockReason.PURCHASE,
+                    item.stockQuantity(line.quantity()), item.stockUnitCost(), line.lotCode(), line.expiryDate(), null, order.getNumber(), ENTITY,
                     order.getId());
         }).toList();
         for (var line : request.items()) {
@@ -183,9 +189,24 @@ public class PurchaseOrderService {
             if (!seen.add(item.variantId())) {
                 throw new BusinessRuleException("Há itens repetidos no pedido.");
             }
-            catalog.requireTracked(item.variantId());
-            order.addItem(item.variantId(), item.quantity(), item.unitCost());
+            StockableVariant variant = catalog.requireTracked(item.variantId());
+            if (Boolean.TRUE.equals(item.packaged())) {
+                PurchasePackaging packaging = supplierPackaging(item.variantId(), order.getSupplierId())
+                        .or(() -> catalog.packaging(item.variantId()))
+                        .orElseThrow(() -> new BusinessRuleException("O produto \"" + variant.displayName()
+                                + "\" não tem embalagem de compra cadastrada."));
+                order.addItem(item.variantId(), item.quantity(), item.unitCost(), packaging.unit(),
+                        packaging.factor());
+            } else {
+                order.addItem(item.variantId(), item.quantity(), item.unitCost());
+            }
         }
+    }
+
+    /** Embalagem com que este fornecedor vende a variação (D-127); prevalece sobre a da variação. */
+    private java.util.Optional<PurchasePackaging> supplierPackaging(UUID variantId, UUID supplierId) {
+        return variantSuppliers.link(variantId, supplierId).filter(link -> link.packaged())
+                .map(link -> new PurchasePackaging(link.getPurchaseUnit(), link.getPurchaseFactor(), null));
     }
 
     private PurchaseOrderResponse toResponse(PurchaseOrder order) {

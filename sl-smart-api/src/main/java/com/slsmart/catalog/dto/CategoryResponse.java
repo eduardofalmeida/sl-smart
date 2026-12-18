@@ -10,6 +10,8 @@ public record CategoryResponse(
         String description,
         int sortOrder,
         boolean active,
+        String kitchenStationCode,
+        boolean serviceFeeExempt,
         long productCount,
         Instant createdAt,
         Instant updatedAt,

@@ -2,12 +2,10 @@ package com.slsmart.dining.service;
 
 import com.slsmart.catalog.service.StorePricingService;
 import com.slsmart.dining.domain.DiningTable;
-import com.slsmart.dining.domain.Tab;
 import com.slsmart.dining.dto.PublicTableOrderRequest;
 import com.slsmart.dining.dto.PublicTableResponse;
 import com.slsmart.dining.dto.TabResponse;
 import com.slsmart.dining.repository.DiningTableRepository;
-import com.slsmart.dining.repository.TabRepository;
 import com.slsmart.sales.service.IdempotencyService;
 import com.slsmart.shared.exception.ResourceNotFoundException;
 import com.slsmart.shared.tenant.StoreContext;
@@ -22,22 +20,17 @@ import org.springframework.stereotype.Service;
 @Service
 public class PublicTableService {
 
-    private static final java.util.List<com.slsmart.dining.domain.TabStatus> OPEN = java.util.List.of(
-            com.slsmart.dining.domain.TabStatus.OPEN, com.slsmart.dining.domain.TabStatus.AWAITING_PAYMENT);
-
     private final DiningTableRepository tables;
-    private final TabRepository tabs;
     private final StoreRepository stores;
     private final StorePricingService pricing;
     private final TabService tabService;
     private final IdempotencyService idempotency;
     private final Clock clock;
 
-    public PublicTableService(DiningTableRepository tables, TabRepository tabs, StoreRepository stores,
+    public PublicTableService(DiningTableRepository tables, StoreRepository stores,
                               StorePricingService pricing, TabService tabService, IdempotencyService idempotency,
                               Clock clock) {
         this.tables = tables;
-        this.tabs = tabs;
         this.stores = stores;
         this.pricing = pricing;
         this.tabService = tabService;
@@ -47,11 +40,10 @@ public class PublicTableService {
 
     public PublicTableResponse get(String token) {
         return inTable(token, (table, store) -> {
-            Tab open = tabs.findByDiningTableIdAndStatusIn(table.getId(), OPEN).orElse(null);
+            // Com várias comandas na mesa, a página pública não revela as comandas dos outros clientes (D-125).
             var menu = pricing.items(null, null, clock.instant(), PageRequest.of(0, Pageables.MAX_PAGE_SIZE));
             return new PublicTableResponse(table.getId(), table.getName(), table.getQrToken(), store.getSlug(),
-                    store.getName(), open == null ? null : open.getId(), open == null ? null : open.getNumber(),
-                    menu.content());
+                    store.getName(), menu.content());
         });
     }
 

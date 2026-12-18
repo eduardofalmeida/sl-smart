@@ -71,6 +71,12 @@ final class CatalogValues {
         return items;
     }
 
+    /** Código da estação do KDS como a estação o guarda: sem espaços nas pontas e em maiúsculas. */
+    static String stationCode(String raw) {
+        String text = raw == null ? null : raw.trim();
+        return text == null || text.isEmpty() ? null : text.toUpperCase(java.util.Locale.ROOT);
+    }
+
     static String text(String raw) {
         return raw == null ? "" : raw.trim();
     }

@@ -15,7 +15,9 @@ import com.slsmart.shared.tenant.CrossTenantGuard;
 import com.slsmart.shared.tenant.StoreContext;
 import com.slsmart.shared.tenant.TenantContext;
 import com.slsmart.shared.validation.Normalizers;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
@@ -121,6 +123,16 @@ public class KitchenStationService {
         seedIfEmpty(storeId);
         return stations.findFirstByStoreIdAndActiveTrueOrderBySortOrderAscNameAsc(storeId)
                 .orElseThrow(() -> new BusinessRuleException("Cadastre uma estação de cozinha ativa."));
+    }
+
+    /** Estações ativas da loja por código (D-122). */
+    Map<String, KitchenStation> activeByCode() {
+        UUID storeId = StoreContext.requireStoreId();
+        seedIfEmpty(storeId);
+        Map<String, KitchenStation> byCode = new HashMap<>();
+        stations.findByStoreIdOrderBySortOrderAscNameAsc(storeId).stream().filter(KitchenStation::isActive)
+                .forEach(station -> byCode.putIfAbsent(station.getCode(), station));
+        return byCode;
     }
 
     KitchenStation load(UUID id) {

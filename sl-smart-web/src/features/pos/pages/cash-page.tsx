@@ -82,6 +82,9 @@ function SessionPanel({ canWithdraw }: { canWithdraw: boolean }) {
             <Badge variant={current.status === 'OPEN' ? 'success' : 'secondary'}>{t(`cash.statuses.${current.status}`)}</Badge>
           </div>
           <p>{t('cash.openingFund')}: {formatMoney(current.openingFund)}</p>
+          {Number(current.serviceFeeTotal ?? 0) > 0 ? (
+            <p>{t('cash.serviceFeeTotal')}: {formatMoney(current.serviceFeeTotal)}</p>
+          ) : null}
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => setSupplyOpen(true)}>{t('cash.supply')}</Button>
             {canWithdraw && <Button variant="outline" onClick={() => setWithdrawOpen(true)}>{t('cash.withdraw')}</Button>}

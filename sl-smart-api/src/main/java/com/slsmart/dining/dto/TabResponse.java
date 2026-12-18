@@ -4,6 +4,7 @@ import com.slsmart.dining.domain.TabItemStatus;
 import com.slsmart.dining.domain.TabStatus;
 import com.slsmart.dining.domain.TabType;
 import com.slsmart.sales.dto.SaleResponse;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -24,9 +25,17 @@ public record TabResponse(
         int covers,
         String notes,
         String customerDocument,
+        UUID customerId,
+        String customerName,
         BigDecimal subtotal,
         BigDecimal discountAmount,
         BigDecimal surchargeAmount,
+        @Schema(description = "Percentual da taxa de serviço gravado na abertura; ausente = comanda sem taxa (D-124).")
+        BigDecimal serviceFeePercent,
+        boolean serviceFeeWaived,
+        String serviceFeeReason,
+        @Schema(description = "Taxa sobre os itens em aberto que não são isentos; já somada ao total.")
+        BigDecimal serviceFeeAmount,
         BigDecimal total,
         List<Item> items,
         SaleResponse sale,
@@ -49,6 +58,7 @@ public record TabResponse(
             boolean sendToKitchen,
             boolean alerted,
             boolean billed,
+            boolean serviceFeeExempt,
             Instant sentAt,
             List<Addon> addons) {
     }

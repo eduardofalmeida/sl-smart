@@ -36,6 +36,8 @@ import {
   FiscalRoute,
   FloorRoute,
   KitchenRoute,
+  KitchenStationsRoute,
+  DailySummaryRoute,
   PdvRoute,
   StorefrontRoute,
   TabRoute,
@@ -50,6 +52,8 @@ import {
   TvRoute,
   KioskRoute,
   TableQrRoute,
+  KioskLinkRoute,
+  KioskDevicesRoute,
 } from './lazy-routes'
 
 /** Rota protegida pela mesma regra de acesso do item de menu correspondente (nav-items). */
@@ -74,6 +78,9 @@ export function buildRoutes(options: { includeDev?: boolean } = {}): RouteObject
       ],
     },
     guarded('/cozinha', <KitchenRoute />),
+    guarded('/cozinha/estacoes', <KitchenStationsRoute />),
+    guarded('/resumo-do-dia', <DailySummaryRoute />),
+    guarded('/totens', <KioskDevicesRoute />),
     {
       path: 'delivery',
       element: <RequireAccess rule={accessRuleFor('/delivery')}><Outlet /></RequireAccess>,
@@ -125,6 +132,7 @@ export function buildRoutes(options: { includeDev?: boolean } = {}): RouteObject
     { path: 'loja/:slug/pedido', element: <TrackingRoute />, errorElement: <RouteErrorPage /> },
     { path: 'loja/:slug/pedido/:code', element: <TrackingRoute />, errorElement: <RouteErrorPage /> },
     { path: 'mesa/:token', element: <TableQrRoute />, errorElement: <RouteErrorPage /> },
+    { path: 'totem/:token', element: <KioskLinkRoute />, errorElement: <RouteErrorPage /> },
     {
       element: <RequireAuth />,
       errorElement: <RouteErrorPage />,

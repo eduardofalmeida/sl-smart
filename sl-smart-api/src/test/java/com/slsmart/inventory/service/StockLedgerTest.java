@@ -1,11 +1,5 @@
 package com.slsmart.inventory.service;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.when;
-
 import com.slsmart.catalog.domain.MeasureUnit;
 import com.slsmart.catalog.dto.StockableVariant;
 import com.slsmart.catalog.service.CatalogStockQuery;
@@ -19,6 +13,7 @@ import com.slsmart.inventory.repository.StockLotRepository;
 import com.slsmart.inventory.repository.StockMovementRepository;
 import com.slsmart.shared.exception.BusinessRuleException;
 import com.slsmart.shared.tenant.TenantContext;
+import com.slsmart.tenant.domain.StockShortagePolicy;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -35,6 +30,11 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -48,6 +48,8 @@ class StockLedgerTest {
     private StockMovementRepository movements;
     @Mock
     private CatalogStockQuery catalog;
+    @Mock
+    private StockSettingsService settings;
 
     private StockLedger ledger;
     private final UUID tenantId = UUID.randomUUID();
@@ -57,7 +59,7 @@ class StockLedgerTest {
 
     @BeforeEach
     void setUp() {
-        ledger = new StockLedger(balances, lots, movements, catalog,
+        ledger = new StockLedger(balances, lots, movements, catalog, settings,
                 Clock.fixed(Instant.parse("2026-10-30T15:00:00Z"), ZoneOffset.UTC));
         TenantContext.enterTenant(tenantId);
         balance = new StockBalance(tenantId, storeId, variantId);
@@ -160,6 +162,53 @@ class StockLedgerTest {
 
     private LedgerCommand out(StockReason reason, BigDecimal qty, UUID lotId) {
         return new LedgerCommand(storeId, variantId, reason, qty, null, null, null, lotId, null, "MANUAL", null);
+    }
+
+    @Test
+    void saleWithWarnPolicyGoesNegativeAndReportsShortage() {
+        when(settings.policy(storeId)).thenReturn(StockShortagePolicy.WARN);
+        ledger.apply(in(new BigDecimal("1"), new BigDecimal("4.00")));
+
+        List<String> warnings = ledger.applySale(storeId, List.of(out(StockReason.SALE, new BigDecimal("3"), null)));
+
+        assertThat(warnings).singleElement().asString().contains("Cerveja 600ml").contains("disponível 1")
+                .contains("necessário 3");
+        assertThat(balance.getQuantity()).isEqualByComparingTo("-2.000");
+        // A próxima entrada assume o custo dela como média, já que o saldo estava negativo.
+        ledger.apply(in(new BigDecimal("10"), new BigDecimal("6.00")));
+        assertThat(balance.getQuantity()).isEqualByComparingTo("8.000");
+        assertThat(balance.getAvgCost()).isEqualByComparingTo("6.00");
+    }
+
+    @Test
+    void saleWithBlockPolicyRejectsAndChangesNothing() {
+        when(settings.policy(storeId)).thenReturn(StockShortagePolicy.BLOCK);
+        ledger.apply(in(new BigDecimal("1"), new BigDecimal("4.00")));
+
+        assertThatThrownBy(() -> ledger.applySale(storeId, List.of(out(StockReason.SALE, new BigDecimal("2"), null))))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("Estoque insuficiente")
+                .hasMessageContaining("Cerveja 600ml");
+        assertThat(balance.getQuantity()).isEqualByComparingTo("1.000");
+    }
+
+    @Test
+    void saleWithIgnorePolicyGoesNegativeSilently() {
+        when(settings.policy(storeId)).thenReturn(StockShortagePolicy.IGNORE);
+
+        List<String> warnings = ledger.applySale(storeId, List.of(out(StockReason.SALE, new BigDecimal("1"), null)));
+
+        assertThat(warnings).isEmpty();
+        assertThat(balance.getQuantity()).isEqualByComparingTo("-1.000");
+    }
+
+    @Test
+    void saleWithEnoughStockHasNoWarnings() {
+        when(settings.policy(storeId)).thenReturn(StockShortagePolicy.WARN);
+        ledger.apply(in(new BigDecimal("5"), new BigDecimal("4.00")));
+
+        assertThat(ledger.applySale(storeId, List.of(out(StockReason.SALE, new BigDecimal("2"), null)))).isEmpty();
+        assertThat(balance.getQuantity()).isEqualByComparingTo("3.000");
     }
 
     private StockableVariant tracked(String name, String cost) {

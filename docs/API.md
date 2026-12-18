@@ -122,11 +122,11 @@ Catálogo único da empresa (D-024). Toda variação é um item vendável; produ
 
 | Método | Caminho | Permissão | Descrição |
 | --- | --- | --- | --- |
-| GET / POST | `/api/v1/catalog/categories` | `CATALOG_VIEW` / `CATALOG_MANAGE` | listar / cadastrar (dois níveis; `parentId` para subcategoria) |
+| GET / POST | `/api/v1/catalog/categories` | `CATALOG_VIEW` / `CATALOG_MANAGE` | listar / cadastrar (dois níveis; `parentId` para subcategoria; `kitchenStationCode` opcional, D-122) |
 | GET / PUT | `/api/v1/catalog/categories/{id}` | `CATALOG_VIEW` / `CATALOG_MANAGE` | consultar / atualizar |
 | POST | `/api/v1/catalog/categories/{id}/activate`, `/deactivate` | `CATALOG_MANAGE` | desativar oculta a categoria e os produtos na venda |
 | DELETE | `/api/v1/catalog/categories/{id}` | `CATALOG_MANAGE` | só se não houver filhos, produtos nem promoções (`204`) |
-| GET / POST | `/api/v1/catalog/products` | `CATALOG_VIEW` / `CATALOG_MANAGE` | listar (paginado; `search`, categoria, tipo, ativo) / cadastrar |
+| GET / POST | `/api/v1/catalog/products` | `CATALOG_VIEW` / `CATALOG_MANAGE` | listar (paginado; `search`, categoria, tipo, `sellable` para separar cardápio de insumos, ativo; a linha traz `hasRecipe`) / cadastrar (`kitchenStationCode` opcional, prevalece sobre o da categoria, D-122). Ficha técnica: `recipe[].unit` opcional — a quantidade digitada (50 `ML`) é convertida para a unidade do insumo (0,05 L) e a resposta devolve `quantity` convertida mais `inputUnit`/`inputQuantity`; conversões: g↔kg, ml↔l, dz↔un; outras → 400 em `variants[i].recipe[j].unit`. Variação: `purchaseUnit` + `purchaseFactor` (embalagem de compra, os dois juntos), D-126 |
 | GET / PUT | `/api/v1/catalog/products/{id}` | `CATALOG_VIEW` / `CATALOG_MANAGE` | consultar / atualizar (a lista de variações substitui a atual) |
 | POST | `/api/v1/catalog/products/{id}/activate`, `/deactivate` | `CATALOG_MANAGE` | desativar oculta o produto no PDV, nas comandas e no cardápio; bloqueado se entra em combo ou receita |
 | DELETE | `/api/v1/catalog/products/{id}` | `CATALOG_MANAGE` | exclui só se não houver venda, comanda, delivery, estoque, combo, receita ou promoção (`204`); senão, desative |
@@ -134,7 +134,7 @@ Catálogo único da empresa (D-024). Toda variação é um item vendável; produ
 | DELETE | `/api/v1/catalog/products/{id}/images/{imageId}` | `CATALOG_MANAGE` | remove a imagem |
 | PUT | `/api/v1/catalog/products/{id}/images/order` | `CATALOG_MANAGE` | a primeira é a principal |
 | GET | `/api/v1/catalog/variants` | `CATALOG_VIEW` | seletor (nome, código interno ou código de barras) para combos, receitas, promoções e estoque. Filtro opcional `trackStock=true` |
-| GET / POST | `/api/v1/catalog/addon-groups` | `CATALOG_VIEW` / `CATALOG_MANAGE` | grupos reutilizáveis de adicionais |
+| GET / POST | `/api/v1/catalog/addon-groups` | `CATALOG_VIEW` / `CATALOG_MANAGE` | grupos reutilizáveis de adicionais. Opção com insumo: `ingredientVariantId` + `ingredientQuantity` (na unidade do insumo, os dois juntos; combo não pode ser insumo); a resposta traz `ingredientName`. Cada adicional vendido baixa o insumo junto com a ficha técnica (D-126) |
 | GET / PUT | `/api/v1/catalog/addon-groups/{id}` | `CATALOG_VIEW` / `CATALOG_MANAGE` | consultar / atualizar (a lista de opções substitui a atual) |
 | POST | `/api/v1/catalog/addon-groups/{id}/activate`, `/deactivate` | `CATALOG_MANAGE` | desativar deixa de oferecer o grupo na venda |
 | DELETE | `/api/v1/catalog/addon-groups/{id}` | `CATALOG_MANAGE` | só se não for usado em produtos |
@@ -160,6 +160,7 @@ Usa `X-Store-Id`. Permissões `INVENTORY_VIEW` (consulta) e `INVENTORY_ADJUST` (
 | --- | --- | --- | --- |
 | GET | `/api/v1/stock/balances` | `INVENTORY_VIEW` | saldos da loja (variações com `trackStock`, inclusive zero). `search`. `alertsOnly=true` devolve só itens no mínimo ou abaixo, paginados sobre até 100 variações controladas |
 | GET | `/api/v1/stock/alerts` | `INVENTORY_VIEW` | abaixo do mínimo e lotes vencidos ou a vencer em 7 dias (fuso da loja) |
+| GET / PUT | `/api/v1/stock/settings` | `INVENTORY_VIEW` / `SETTINGS_MANAGE` | regra da loja para venda com insumo insuficiente: `{shortagePolicy: WARN \| BLOCK \| IGNORE}` (padrão `WARN`). `WARN` vende, devolve `stockWarnings` na venda e o saldo pode ficar negativo; `BLOCK` recusa com `BUSINESS_RULE_VIOLATION`; `IGNORE` vende calado. Auditoria `STOCK_SETTINGS_UPDATED` (D-126) |
 | GET / POST | `/api/v1/stock/movements` | `INVENTORY_VIEW` / `INVENTORY_ADJUST` | histórico / lançar. Motivos manuais: `PURCHASE`, `BONUS`, `ADJUSTMENT_IN`, `LOSS`, `CONSUMPTION`, `ADJUSTMENT_OUT`. Quantidade sempre positiva; o sentido vem do motivo |
 | GET / POST | `/api/v1/stock/transfers` | `INVENTORY_VIEW` / `INVENTORY_ADJUST` | listar (origem ou destino = loja ativa) / criar (`TRANSFER_OUT` na origem, status `IN_TRANSIT`) |
 | GET | `/api/v1/stock/transfers/{id}` | `INVENTORY_VIEW` | consultar |
@@ -185,12 +186,14 @@ Fornecedor é da empresa. Pedido é da loja (`X-Store-Id`). O recebimento gera `
 | GET / POST | `/api/v1/suppliers` | `INVENTORY_VIEW` / `INVENTORY_ADJUST` | listar (`search`, `active`) / cadastrar. Nome único na empresa; CNPJ opcional e único |
 | GET / PUT | `/api/v1/suppliers/{id}` | `INVENTORY_VIEW` / `INVENTORY_ADJUST` | consultar / atualizar (exige `version`) |
 | POST | `/api/v1/suppliers/{id}/activate`, `/deactivate` | `INVENTORY_ADJUST` | inativo não entra em pedido novo |
-| GET / POST | `/api/v1/purchase-orders` | `INVENTORY_VIEW` / `INVENTORY_ADJUST` | listar (`status`) / cadastrar rascunho |
+| GET / POST | `/api/v1/purchase-orders` | `INVENTORY_VIEW` / `INVENTORY_ADJUST` | listar (`status`) / cadastrar rascunho. `items[].packaged=true`: quantidade e custo por embalagem de compra da variação (sem embalagem cadastrada → 422); a resposta traz `purchaseUnit` e `purchaseFactor` do item (D-126) |
 | GET / PUT | `/api/v1/purchase-orders/{id}` | `INVENTORY_VIEW` / `INVENTORY_ADJUST` | consultar / editar rascunho |
 | POST | `/api/v1/purchase-orders/{id}/send` | `INVENTORY_ADJUST` | `DRAFT` → `SENT` |
-| POST | `/api/v1/purchase-orders/{id}/receive` | `INVENTORY_ADJUST` | `{items:[{itemId, quantity, lotCode?, expiryDate?}]}`. Parcial → `PARTIALLY_RECEIVED` |
+| POST | `/api/v1/purchase-orders/{id}/receive` | `INVENTORY_ADJUST` | `{items:[{itemId, quantity, lotCode?, expiryDate?}]}`. Parcial → `PARTIALLY_RECEIVED`. Item em embalagem: `quantity` em caixas; entra no estoque `quantity × purchaseFactor` ao custo `unitCost ÷ purchaseFactor` (D-126) |
 | POST | `/api/v1/purchase-orders/{id}/cancel` | `INVENTORY_ADJUST` | só se nada tiver sido recebido |
-| POST | `/api/v1/purchase-orders/import-xml` | `INVENTORY_ADJUST` | multipart `file` + `confirm` (bool); preview ou DRAFT da NF-e |
+| POST | `/api/v1/purchase-orders/import-xml` | `INVENTORY_ADJUST` | multipart `file` + `confirm` (bool); preview ou DRAFT da NF-e. Cada item traz `unit` (uCom) e `packaged`: verdadeiro quando a unidade da nota (CX/CXA, FD/PCT, DZ) é a embalagem de compra da variação; o pedido criado converte no recebimento (D-126) |
+| POST | `/api/v1/purchase-orders/replenishment` | `INVENTORY_ADJUST` | `201`. `{variantIds?}` (vazio = todas as sugestões da loja). Cria **um pedido em rascunho por fornecedor preferido** com a quantidade que completa o estoque-alvo (2 × mínimo); na embalagem do fornecedor arredonda para caixas inteiras; custo = último custo do fornecedor, ou o do cadastro. Devolve `{orders, skipped:[{variantId, displayName, reason}]}` — fica de fora o que já está em pedido aberto (rascunho, enviado, recebido em parte), não tem fornecedor preferido ou tem fornecedor inativo. Não envia nada ao fornecedor (D-127) |
+| GET / PUT | `/api/v1/stock/variants/{variantId}/suppliers` | `INVENTORY_VIEW` / `INVENTORY_ADJUST` | fornecedores da variação: `{suppliers:[{supplierId, preferred?, supplierCode?, purchaseUnit?, purchaseFactor?, leadTimeDays?}]}`; a lista substitui a atual; um só preferido (com um fornecedor só, ele vira o preferido); a resposta traz `supplierName`, `lastCost` (custo da unidade de estoque no último recebimento) e `lastReceivedAt`. O recebimento de pedido atualiza o último custo e cria o vínculo que faltar (D-127) |
 
 ### Caixa — terminais e sessões
 
@@ -201,7 +204,7 @@ Usa `X-Store-Id`. Valores monetários em string decimal. Enquanto a sessão est�
 | GET / POST | `/api/v1/cash/registers` | `CASHIER_OPEN`/`PDV_ACCESS` / `SETTINGS_MANAGE` | listar / cadastrar terminal da loja |
 | PUT | `/api/v1/cash/registers/{id}` | `SETTINGS_MANAGE` | renomear (exige `version`) |
 | POST | `/api/v1/cash/registers/{id}/activate`, `/deactivate` | `SETTINGS_MANAGE` | ativar / desativar |
-| GET | `/api/v1/cash/sessions/current` | `CASHIER_OPEN` ou `PDV_ACCESS` | sessão `OPEN` do operador na loja; sem esperado |
+| GET | `/api/v1/cash/sessions/current` | `CASHIER_OPEN` ou `PDV_ACCESS` | sessão `OPEN` do operador na loja; sem esperado. `serviceFeeTotal` soma a taxa de serviço das vendas concluídas da sessão (D-124) |
 | GET | `/api/v1/cash/sessions` | `CASHIER_OPEN` | histórico (`status`) |
 | GET | `/api/v1/cash/sessions/{id}` | `CASHIER_OPEN` | consultar (esperado só se `CLOSED`) |
 | POST | `/api/v1/cash/sessions` | `CASHIER_OPEN` | `{registerId, openingFund}` abrir turno |
@@ -217,7 +220,8 @@ Usa `X-Store-Id`. `POST /sales` e `POST /sales/{id}/pay` exigem `Idempotency-Key
 | Método | Caminho | Permissão | Descrição |
 | --- | --- | --- | --- |
 | GET | `/api/v1/pos/context` | `PDV_ACCESS` | sessão, formas ativas, categorias e favoritos |
-| GET | `/api/v1/pos/items/{variantId}` | `PDV_ACCESS` | item vendável com grupos de adicionais |
+| GET | `/api/v1/pos/categories` | `PDV_ACCESS` ou `TAB_MANAGE` | categorias ativas (`id`, `name`, `parentId`) para filtrar PDV, comanda e quiosque (D-120) |
+| GET | `/api/v1/pos/items/{variantId}` | `PDV_ACCESS` ou `TAB_MANAGE` | item vendável com grupos de adicionais (sem os insumos) e `ingredients`: nomes da ficha técnica para os atalhos "Sem X" da observação, que não mudam a baixa (D-126). A venda (`SaleResponse`, também dentro da comanda fechada) traz `stockWarnings` quando a loja avisa e vende com insumo faltando |
 | POST / DELETE | `/api/v1/pos/favorites`, `/api/v1/pos/favorites/{variantId}` | `PDV_ACCESS` | favoritos do operador |
 | GET / POST | `/api/v1/payment-methods` | `PDV_ACCESS`/`CASHIER_OPEN` / `SETTINGS_MANAGE` | listar (completa as formas padrão que faltam) / cadastrar |
 | PUT | `/api/v1/payment-methods/{id}` | `SETTINGS_MANAGE` | atualizar; PIX sempre `requiresConfirmation` |
@@ -240,6 +244,7 @@ Cliente é da empresa (sem `store_id`). `PDV_ACCESS` / `TAB_MANAGE` / `FINANCE_V
 | GET | `/api/v1/customers` | `CUSTOMERS_MANAGE`, `PDV_ACCESS`, `TAB_MANAGE`, `FINANCE_VIEW` | listar (`search`, `active`) |
 | GET | `/api/v1/customers/{id}` | idem | consultar com pontos, fiado, ticket médio e endereços |
 | POST / PUT | `/api/v1/customers`, `/api/v1/customers/{id}` | `CUSTOMERS_MANAGE` | cadastrar / atualizar (`version` na edição) |
+| POST | `/api/v1/customers/quick` | `CUSTOMERS_MANAGE`, `PDV_ACCESS`, `TAB_MANAGE` | cadastro rápido `{name, phone, document?}`: telefone brasileiro com DDD e CPF com dígitos verificadores; telefone ou CPF já cadastrado → `409 DUPLICATE_VALUE`; devolve a ficha reduzida (`id`, `name`, `phoneHint`, `active`); limite de fiado zero (D-121) |
 | POST | `/api/v1/customers/{id}/activate`, `/deactivate` | `CUSTOMERS_MANAGE` | ativar / desativar |
 | GET | `/api/v1/customers/{id}/export` | `CUSTOMERS_MANAGE` | exportar dados pessoais (LGPD) |
 | POST | `/api/v1/customers/{id}/anonymize` | `CUSTOMERS_MANAGE` | anonimizar PII, endereços e consentimento; irreversível |
@@ -266,7 +271,7 @@ Cliente é da empresa (sem `store_id`). `PDV_ACCESS` / `TAB_MANAGE` / `FINANCE_V
 | POST | `/api/v1/finance/commissions/{id}/settle` | `FINANCE_MANAGE` | baixar comissão |
 | GET / PUT | `/api/v1/finance/settings` | `FINANCE_VIEW` / `FINANCE_MANAGE` | percentual de comissão da loja ativa |
 | GET | `/api/v1/finance/cash-flow?from&to&allStores` | `FINANCE_VIEW` | entradas (pagamentos confirmados ≠ fiado + AR baixadas) − saídas (AP + comissões baixadas) |
-| GET | `/api/v1/finance/dre?from&to&allStores` | `FINANCE_VIEW` | receita (vendas concluídas) − CMV − despesas. `expenses` inclui comissões baixadas; `commissions` repete essa parcela sem alterar o lucro |
+| GET | `/api/v1/finance/dre?from&to&allStores` | `FINANCE_VIEW` | receita (vendas concluídas) − CMV − despesas. `expenses` inclui comissões baixadas; `commissions` repete essa parcela sem alterar o lucro. `serviceFees` mostra a taxa de serviço já incluída em `revenue` (D-124) |
 | GET | `/api/v1/finance/reading?from&to&allStores` | `FINANCE_VIEW` | mesma leitura do DRE e do fluxo, mais aging dos títulos em aberto, baixas por categoria, fiado em aberto por cliente e movimentos do período (até 80 por origem) |
 | GET | `/api/v1/finance/supplier-options` | `FINANCE_VIEW` | id e nome dos fornecedores ativos, para o lançamento de conta a pagar |
 
@@ -283,12 +288,15 @@ Usa `X-Store-Id`. Status: `FREE`, `OCCUPIED`, `AWAITING_PAYMENT`, `RESERVED`.
 
 | Método | Caminho | Permissão | Descrição |
 | --- | --- | --- | --- |
-| GET | `/api/v1/dining-tables` | `TAB_MANAGE` | mapa da loja, com comanda aberta se houver |
+| GET | `/api/v1/dining-tables` | `TAB_MANAGE` | mapa da loja. A mesa pode ter várias comandas (D-125): `openTabCount`, `openTotal` e `openTabs[]` (`id`, `number`, `guestName`, `status`, `total`, da mais antiga para a mais nova); `openTabId`/`openTabNumber` apontam para a mais antiga. `status` é derivado das comandas: livre sem comandas, aguardando pagamento quando todas estão em pré-conta, senão ocupada |
 | POST | `/api/v1/dining-tables` | `SETTINGS_MANAGE` | cadastrar (`name`, `seats`, `posX`, `posY`) |
 | PUT | `/api/v1/dining-tables/{id}` | `SETTINGS_MANAGE` | alterar nome/lugares (`version`) |
 | POST | `/api/v1/dining-tables/layout` | `SETTINGS_MANAGE` | reposicionar (`[{id, posX, posY, version}]`) |
 | POST | `/api/v1/dining-tables/{id}/activate`, `/deactivate` | `SETTINGS_MANAGE` | ativar / desativar (só mesa livre) |
 | POST | `/api/v1/dining-tables/{id}/reserve`, `/unreserve` | `TAB_MANAGE` | reservar mesa livre / liberar reserva |
+| GET | `/api/v1/dining-tables/{id}/tabs` | `TAB_MANAGE` | comandas abertas da mesa (`tabs[]` completas), `subtotal`, `serviceFee` e `total` da mesa (D-125) |
+| POST | `/api/v1/dining-tables/{id}/check` | `TAB_MANAGE` | pré-conta da mesa: toda comanda aberta com itens passa a aguardar pagamento. Mesa sem comandas com itens → 422 |
+| POST | `/api/v1/dining-tables/{id}/close` | `TAB_MANAGE` | `Idempotency-Key` obrigatório; `{payments, tabIds?, notes?}`. Sem `tabIds`, entram todas as comandas abertas com itens. A soma dos pagamentos deve ser igual ao total das comandas (sem desconto; 422 se diferente). Gera **uma venda por comanda**: os pagamentos são repartidos na ordem das comandas e o troco em dinheiro fica na parte que encerra o pagamento. Forma de pagamento que exige confirmação (PIX integrado) não é repartida: 422 com mais de uma comanda. Resposta `{tableId, tabs[] (cada uma com sale), total, changeAmount}`; auditoria `DINING_TABLE_CLOSED` |
 
 ### Comandas — `/api/v1/tabs`
 
@@ -298,7 +306,9 @@ Usa `X-Store-Id`. Status: `FREE`, `OCCUPIED`, `AWAITING_PAYMENT`, `RESERVED`.
 | --- | --- | --- |
 | GET | `/api/v1/tabs` | paginado; filtro `status` |
 | GET | `/api/v1/tabs/{id}` | consultar |
-| POST | `/api/v1/tabs` | abrir. `TABLE` exige `tableId`; `NOMINAL` exige `guestName`; `ID_CARD` exige `cardCode` |
+| POST | `/api/v1/tabs` | abrir. `TABLE` exige `tableId`; `NOMINAL` exige `guestName`; `ID_CARD` exige `cardCode`; `customerId` opcional (cliente ativo) |
+| PUT | `/api/v1/tabs/{id}/service-fee` | `{waived, reason}`: remove (`true`) ou reativa (`false`) a taxa de serviço; `reason` obrigatório (400 sem ele). Qualquer operador com `TAB_MANAGE`; auditoria `TAB_SERVICE_FEE_CHANGED` com o motivo. Comanda sem taxa → 422 (D-124) |
+| PUT | `/api/v1/tabs/{id}/customer` | `{customerId}` vincula; `{customerId: null}` desvincula. A resposta traz só `customerId` e `customerName` (D-121) |
 | PUT | `/api/v1/tabs/{id}` | pessoas, nome, observação, CPF/CNPJ |
 | POST | `/api/v1/tabs/{id}/items` | lançar (`variantId`, `quantity`, `notes`, `addonIds`) |
 | PUT | `/api/v1/tabs/{id}/items/{itemId}` | quantidade/observação; após envio alerta o KDS |
@@ -306,11 +316,14 @@ Usa `X-Store-Id`. Status: `FREE`, `OCCUPIED`, `AWAITING_PAYMENT`, `RESERVED`.
 | POST | `/api/v1/tabs/{id}/send` | enviar selecionados à cozinha (`itemIds`, `stationId` opcional) |
 | POST | `/api/v1/tabs/{id}/check` | pré-conta |
 | POST | `/api/v1/tabs/{id}/resume` | voltar ao atendimento |
-| POST | `/api/v1/tabs/{id}/transfer` | `{tableId}` de mesa livre ou reservada; a mesa de origem fica livre |
+| POST | `/api/v1/tabs/{id}/transfer` | `{tableId}` de qualquer mesa ativa, inclusive ocupada (ela passa a ter mais uma comanda); o estado das duas mesas é recalculado (D-125) |
 | POST | `/api/v1/tabs/{id}/merge` | `{sourceTabId}` — origem fecha vazia |
-| POST | `/api/v1/tabs/{id}/split` | `{itemIds}` — nova comanda `STANDALONE` |
-| POST | `/api/v1/tabs/{id}/close` | faturar total ou `itemIds`; `{payments, discountAmount?, surchargeAmount?}` |
+| POST | `/api/v1/tabs/{id}/split` | `{itemIds}` — nova comanda na mesma mesa (`TABLE`); comanda sem mesa gera `STANDALONE` (D-125) |
+| POST | `/api/v1/tabs/{id}/items/move` | `{targetTabId, itemIds}`: move itens não faturados nem cancelados para outra comanda aberta da loja (mesma mesa ou outra). Recalcula a isenção da taxa de serviço no destino. Resposta: a comanda de origem. Auditoria `TAB_ITEMS_MOVED` (D-125) |
+| POST | `/api/v1/tabs/{id}/close` | faturar total ou `itemIds`; `{payments, discountAmount?, surchargeAmount?, customerId?}`. Sem `customerId`, a venda recebe o cliente da comanda (D-121). A taxa de serviço dos itens faturados é calculada no servidor e gravada em `sale.serviceFeeAmount`, com `waiterId` = quem abriu a comanda; os pagamentos devem cobrir o `total` com a taxa (D-124) |
 | POST | `/api/v1/tabs/{id}/cancel` | cancelar comanda sem itens faturados |
+
+Taxa de serviço (D-124): `GET /api/v1/dining/service-fee` (`TAB_MANAGE` ou `SETTINGS_MANAGE`) e `PUT` (`SETTINGS_MANAGE`, `{enabled, percent}` de 0 a 30) da loja ativa; vale para comandas abertas depois. A comanda devolve `serviceFeePercent` (ausente = sem taxa), `serviceFeeWaived`, `serviceFeeReason` e `serviceFeeAmount` (já somado ao `total`); cada item traz `serviceFeeExempt`. Categoria e produto aceitam `serviceFeeExempt`. A venda devolve `serviceFeeAmount` e `waiterId`.
 
 ```bash
 curl -s -H "Authorization: Bearer $TOKEN" -H "X-Store-Id: $STORE" \
@@ -323,11 +336,13 @@ curl -s -H "Authorization: Bearer $TOKEN" -H "X-Store-Id: $STORE" \
 
 | Método | Caminho | Permissão | Descrição |
 | --- | --- | --- | --- |
-| GET | `/api/v1/kitchen/stations` | `KITCHEN_VIEW` / `TAB_MANAGE` / `SETTINGS_MANAGE` | lista; na primeira consulta da loja semeia as 5 estações padrão |
+| GET | `/api/v1/kitchen/stations` | `KITCHEN_VIEW` / `TAB_MANAGE` / `SETTINGS_MANAGE` / `CATALOG_MANAGE` | lista; na primeira consulta da loja semeia as 5 estações padrão. A primeira ativa na ordem é a padrão |
 | POST | `/api/v1/kitchen/stations` | `SETTINGS_MANAGE` | cadastrar |
 | PUT | `/api/v1/kitchen/stations/{id}` | `SETTINGS_MANAGE` | alterar (`version`) |
 | POST | `/api/v1/kitchen/stations/{id}/activate`, `/deactivate` | `SETTINGS_MANAGE` | ativar / desativar |
 | GET | `/api/v1/kitchen/tickets` | `KITCHEN_VIEW` | abertos; `stationId` opcional; atraso calculado no servidor |
+
+O envio à cozinha (comanda, QR da mesa e aceite do delivery) abre **um ticket por estação**. Sem `stationId` no envio, cada item vai para a estação ativa do código do produto, da categoria ou da categoria pai, nessa ordem; sem nenhuma, para a estação padrão da loja. Com `stationId`, todos os itens vão para ela (D-122).
 | POST | `/api/v1/kitchen/tickets/{id}/advance` | `KITCHEN_VIEW` | avançar o ticket (`NEW`→`PREPARING`→`READY`→`DELIVERED`) |
 | POST | `/api/v1/kitchen/tickets/{id}/items/{itemId}/advance` | `KITCHEN_VIEW` | avançar um item |
 
@@ -364,6 +379,7 @@ Operação (`DELIVERY_MANAGE`, loja do `X-Store-Id`):
 | POST | `/api/v1/delivery/orders/{id}/preparing`, `/ready` | avanço manual |
 | POST | `/api/v1/delivery/orders/{id}/dispatch` | `{courierId}` (somente entrega) |
 | POST | `/api/v1/delivery/orders/{id}/deliver` | faturamento (caixa aberto) + baixa se configurada |
+| POST | `/api/v1/delivery/orders/{id}/step-back` | `{reason}` obrigatório: volta uma etapa (`PREPARING→ACCEPTED`, `READY→PREPARING`, `DISPATCHED→READY`, este último limpando entregador e `dispatchedAt`); outras situações → 422. Grava histórico e auditoria `DELIVERY_ORDER_STEPPED_BACK`; não avisa o cliente (D-123) |
 | POST | `/api/v1/delivery/orders/{id}/cancel` | cancela pedido aberto |
 
 Configuração (`DELIVERY_MANAGE` e/ou `SETTINGS_MANAGE`): `GET/PUT /delivery/settings` (inclui `acceptingOrders`, `open` e `storefrontTheme`), `PUT /delivery/accepting-orders` (`{acceptingOrders, version}`), `/hours`, `/zones`, `/couriers`, `/coupons` (`GET` lista, `POST` cria, `PUT /{id}` altera, `DELETE /{id}` exclui). Zona traz taxa, pedido mínimo, prazo e prefixos de CEP; entregador traz telefone; cupom traz tipo (`PERCENT` ou `FIXED`), valor, mínimo e validade. Excluir devolve erro de regra se o cadastro já entrou em algum pedido; a desativação no próprio cadastro tira o item de pedidos novos e preserva o histórico. `GET/PUT /whatsapp/templates` (modelos por status do cliente e novo pedido da loja), `/whatsapp/integration` (`credentialsConfigured`); `GET /whatsapp/logs?status=`; `GET /whatsapp/queue/summary`; `POST /whatsapp/logs/{id}/retry`. Cardápio público: `GET /public/stores/{slug}/loyalty?phone=` devolve `{enabled, points, reaisPerPoint}`; com o programa desligado o checkout recusa resgate. A lista por telefone não traz código de rastreio; o detalhe `GET /public/stores/{slug}/orders/{code}?phone=` exige o telefone e omite documento e endereço. Webhook PSP stub: `POST /api/v1/public/webhooks/payments/{tenantId}/stub` (`X-Webhook-Secret` da empresa). Segredos: `GET /company/webhook-secrets`.
@@ -400,7 +416,7 @@ Regras de concessão: ninguém concede papel, permissão ou loja que não possui
 | Método | Caminho | Permissão | Descrição |
 | --- | --- | --- | --- |
 | GET | `/api/v1/dashboard` | `REPORTS_VIEW` | `from`, `to`, `allStores`; vendas (hora, pagamento, canal), produtos, estoque, financeiro, operação e equipe com `operatorName` |
-| GET | `/api/v1/reports` | `REPORTS_VIEW` | `kind` (`SALES`/`PRODUCTS`/`STOCK`/`CASH`/`FINANCE`/`DELIVERY`/`COMMISSIONS`/`AUDIT`), `from`, `to`, `allStores` |
+| GET | `/api/v1/reports` | `REPORTS_VIEW` | `kind` (`SALES`/`PRODUCTS`/`STOCK`/`CASH`/`FINANCE`/`DELIVERY`/`COMMISSIONS`/`AUDIT`/`MARGIN`/`ABC`/`SERVICE_FEES`; este último por garçom: vendas, consumo sem a taxa e taxa), `from`, `to`, `allStores` |
 | GET | `/api/v1/reports/export` | `REPORTS_VIEW` | mesmos filtros + `format` (`csv`/`xlsx`/`pdf`); arquivo em anexo |
 | POST | `/api/v1/reviews` | `REPORTS_VIEW` ou `PDV_ACCESS` ou `DELIVERY_MANAGE` | `{saleId, rating 1–5, comment?}`; uma por venda concluída |
 | GET | `/api/v1/reviews` | idem | `saleId` |
@@ -437,15 +453,41 @@ Regras de concessão: ninguém concede papel, permissão ou loja que não possui
 
 A interface fica em `/plataforma`, `/plataforma/empresas`, `/plataforma/empresas/{id}`, `/plataforma/planos`, `/plataforma/auditoria` e `/plataforma/administradores`. O segredo de webhook continua fora da interface. `GET /audit-logs` da empresa não é esta trilha.
 
+### Totem por link de dispositivo (D-129)
+
+| Método | Caminho | Auth | Descrição |
+| --- | --- | --- | --- |
+| GET | `/api/v1/kiosk/devices` | `SETTINGS_MANAGE` | totens da loja: `{id, name, active, lastUsedAt, createdAt, revokedAt}` (sem token) |
+| POST | `/api/v1/kiosk/devices` | `SETTINGS_MANAGE` | `201`. `{name}`; devolve o `token` **só nesta resposta**; até 20 ativos por loja (422) |
+| POST | `/api/v1/kiosk/devices/{id}/revoke` | `SETTINGS_MANAGE` | revoga na hora, sem volta; auditoria `KIOSK_DEVICE_REVOKED` |
+| GET | `/api/v1/public/kiosk/{token}` | pública | `{storeName, deviceName, items[]}` (cardápio da loja); token inválido ou revogado → 404 |
+| POST | `/api/v1/public/kiosk/{token}/orders` | pública | `201`. `Idempotency-Key` obrigatório; `{guestName, items:[{variantId, quantity, notes?, addonIds?}]}` (1 a 50 itens; sem nome → 422). Abre comanda `KIOSK`, envia à cozinha e devolve só `{number, guestName, total, items}`. Pagamento no caixa (`POST /tabs/{id}/close`) |
+
+`POST /api/v1/tabs` recusa `type: KIOSK` (422).
+
+### Resumo do fechamento do dia — `/api/v1/daily-summary` (D-128)
+
+| Método | Caminho | Auth | Descrição |
+| --- | --- | --- | --- |
+| GET | `/recipients` | `SETTINGS_MANAGE` | destinatários da loja: `{id, name, phone, models[], active, consentAt, version}` |
+| POST | `/recipients` | `SETTINGS_MANAGE` | `201`. `{name, phone, models: [FINANCIAL\|STOCK\|OPERATIONS], active?, consent}`; `consent=true` obrigatório (422 em `consent`); telefone com DDD, gravado como `55` + DDD + número (422 em `phone`); telefone repetido na loja → 422 |
+| PUT | `/recipients/{id}` | `SETTINGS_MANAGE` | mesmo corpo; trocar o telefone exige `consent=true` de novo |
+| DELETE | `/recipients/{id}` | `SETTINGS_MANAGE` | `204`; os envios antigos ficam, sem o vínculo |
+| GET | `/preview?date=` | `SETTINGS_MANAGE` ou `REPORTS_VIEW` | `{date, from, to, messages:[{model, title, text}]}`; sem data, hoje no fuso da loja. O dia vai da abertura do primeiro caixa da data ao fechamento do último (ou agora, com caixa aberto) |
+| POST | `/send` | `SETTINGS_MANAGE` | “Enviar agora”: `{date?, models?, recipientIds?}`; reenvia mesmo o que já saiu, grava `DAILY_SUMMARY_SENT` na auditoria e devolve `{date, messages, recipients}`; sem destinatário ativo → 422 |
+| GET | `/dispatches` | `SETTINGS_MANAGE` | últimos 50 envios: `{date, model, destination, trigger: AUTO\|MANUAL, notificationId, createdAt}` |
+
+Envio automático: ao fechar o último caixa aberto da loja (`POST /cash/sessions/{id}/close`), depois do commit, cada destinatário ativo recebe os modelos marcados, uma única vez por loja, dia, modelo e destinatário. As mensagens entram na fila do WhatsApp (`/whatsapp/logs`, modelos `DAILY_FINANCIAL`, `DAILY_STOCK`, `DAILY_OPERATIONS`, editáveis em `/whatsapp/templates` com `{title}`, `{store}`, `{date}`, `{summary}`). Falha de envio não afeta o fechamento.
+
 ### Offline, QR da mesa, insights e assistente — `/api/v1`
 
 | Método | Caminho | Auth | Descrição |
 | --- | --- | --- | --- |
 | GET | `/api/v1/offline/snapshot` | `PDV_ACCESS` | catálogo da loja e formas ativas para o PDV offline |
 | POST | `/api/v1/offline/sales` | `PDV_ACCESS` | venda offline; `Idempotency-Key` obrigatório; só dinheiro, vale ou fiado |
-| GET | `/api/v1/public/tables/{token}` | pública | cardápio da mesa pelo `qr_token` |
-| POST | `/api/v1/public/tables/{token}/orders` | pública | `{guestName?, items[]}` lança na comanda da mesa e envia à cozinha |
-| GET | `/api/v1/insights/replenishment` | `INVENTORY_VIEW` | itens no mínimo, com quantidade sugerida |
+| GET | `/api/v1/public/tables/{token}` | pública | cardápio da mesa pelo `qr_token`. Não revela as comandas abertas na mesa (D-125) |
+| POST | `/api/v1/public/tables/{token}/orders` | pública | `{guestName, items[]}`; `guestName` obrigatório (422 sem ele). Lança na comanda aberta da mesa com o mesmo nome (sem diferenciar maiúsculas) ou abre uma nova comanda do cliente na mesa, e envia à cozinha (D-125) |
+| GET | `/api/v1/insights/replenishment` | `INVENTORY_VIEW` | itens no mínimo, com quantidade sugerida até o estoque-alvo (2 × mínimo) e o fornecedor preferido (`supplierId`, `supplierName`, `supplierCode`, `lastCost`, `purchaseUnit`, `purchaseFactor`, `leadTimeDays`), D-127 |
 | GET | `/api/v1/insights/upsell` | `PDV_ACCESS` ou `CATALOG_VIEW` | `variantId`; até 5 itens vendidos juntos |
 | GET | `/api/v1/assistant/queries` | `REPORTS_VIEW` | catálogo fixo de consultas |
 | POST | `/api/v1/assistant/ask` | `REPORTS_VIEW` | `{key?, prompt?, from?, to?, allStores}`; `prompt` só mapeia para chaves do catálogo |

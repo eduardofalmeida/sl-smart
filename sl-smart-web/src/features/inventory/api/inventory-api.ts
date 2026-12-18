@@ -184,6 +184,9 @@ export interface PurchaseOrder {
     quantity: string
     unitCost: string
     receivedQuantity: string
+    /** Embalagem do item (D-126): quantidade e custo por caixa/fardo; o recebimento multiplica pelo fator. */
+    purchaseUnit?: string
+    purchaseFactor?: string
   }>
   createdAt: string
   updatedAt: string
@@ -204,7 +207,42 @@ export const inventoryKeys = {
     ['suppliers', search, active, page] as const,
   purchases: (status: string | undefined, page: PageParams) => ['purchases', status, page] as const,
   purchase: (id: string) => ['purchases', id] as const,
+  settings: ['stock', 'settings'] as const,
+  variantSuppliers: (variantId: string) => ['stock', 'variant-suppliers', variantId] as const,
 }
+
+/** Fornecedor que vende a variação (D-127). `lastCost` é o custo da unidade de estoque no último recebimento. */
+export interface VariantSupplier {
+  id: string
+  variantId: string
+  supplierId: string
+  supplierName?: string
+  preferred: boolean
+  supplierCode?: string
+  lastCost?: string
+  lastReceivedAt?: string
+  purchaseUnit?: string
+  purchaseFactor?: string
+  leadTimeDays?: number
+}
+
+export interface VariantSupplierPayload {
+  supplierId: string
+  preferred?: boolean
+  supplierCode?: string
+  purchaseUnit?: string
+  purchaseFactor?: string
+  leadTimeDays?: number
+}
+
+export interface ReplenishmentDrafts {
+  orders: PurchaseOrder[]
+  skipped: Array<{ variantId: string; displayName?: string; reason: string }>
+}
+
+/** Regra da loja para venda com insumo insuficiente (D-126). */
+export const SHORTAGE_POLICIES = ['WARN', 'BLOCK', 'IGNORE'] as const
+export type ShortagePolicy = (typeof SHORTAGE_POLICIES)[number]
 
 export const inventoryApi = {
   listBalances(search: string | undefined, page: PageParams, alertsOnly = false): Promise<Page<Balance>> {
@@ -292,7 +330,7 @@ export const inventoryApi = {
     supplierId: string
     expectedDate?: string
     notes?: string
-    items: Array<{ variantId: string; quantity: string; unitCost: string }>
+    items: Array<{ variantId: string; quantity: string; unitCost: string; packaged?: boolean }>
   }): Promise<PurchaseOrder> {
     return apiClient.post<PurchaseOrder>('/purchase-orders', payload).then((r) => r.data)
   },
@@ -307,6 +345,21 @@ export const inventoryApi = {
   },
   cancelPurchase(id: string): Promise<PurchaseOrder> {
     return apiClient.post<PurchaseOrder>(`/purchase-orders/${id}/cancel`).then((r) => r.data)
+  },
+  variantSuppliers(variantId: string): Promise<VariantSupplier[]> {
+    return apiClient.get<VariantSupplier[]>(`/stock/variants/${variantId}/suppliers`).then((r) => r.data)
+  },
+  saveVariantSuppliers(variantId: string, suppliers: VariantSupplierPayload[]): Promise<VariantSupplier[]> {
+    return apiClient.put<VariantSupplier[]>(`/stock/variants/${variantId}/suppliers`, { suppliers }).then((r) => r.data)
+  },
+  createReplenishmentDrafts(variantIds?: string[]): Promise<ReplenishmentDrafts> {
+    return apiClient.post<ReplenishmentDrafts>('/purchase-orders/replenishment', { variantIds }).then((r) => r.data)
+  },
+  stockSettings(): Promise<{ shortagePolicy: ShortagePolicy }> {
+    return apiClient.get<{ shortagePolicy: ShortagePolicy }>('/stock/settings').then((r) => r.data)
+  },
+  updateStockSettings(shortagePolicy: ShortagePolicy): Promise<{ shortagePolicy: ShortagePolicy }> {
+    return apiClient.put<{ shortagePolicy: ShortagePolicy }>('/stock/settings', { shortagePolicy }).then((r) => r.data)
   },
   importPurchaseXml(file: File, confirm = false) {
     const body = new FormData()
@@ -325,6 +378,8 @@ export const inventoryApi = {
           quantity: string
           unitCost: string
           matchedVariantId?: string
+          unit?: string
+          packaged?: boolean
         }>
         purchaseOrderId?: string
         message: string

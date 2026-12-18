@@ -87,6 +87,24 @@ class CashPosIntegrationTest {
     }
 
     @Test
+    void saleCategoriesAreOpenToWaitersButNotToKitchen() {
+        String waiterEmail = TestApi.uniqueEmail("garcom");
+        api.createUser(token, waiterEmail, List.of("WAITER"), List.of(storeId));
+        String kitchenEmail = TestApi.uniqueEmail("cozinha");
+        api.createUser(token, kitchenEmail, List.of("KITCHEN"), List.of(storeId));
+
+        String waiterToken = api.activate(waiterEmail).token();
+        Response waiter = api.get("/api/v1/pos/categories", waiterToken, storeId);
+        Response waiterContext = api.get("/api/v1/pos/context", waiterToken, storeId);
+        Response kitchen = api.get("/api/v1/pos/categories", api.activate(kitchenEmail).token(), storeId);
+
+        assertThat(waiter.status()).as(waiter.body().toString()).isEqualTo(200);
+        assertThat(waiter.body().findValuesAsText("id")).contains(categoryId.toString());
+        assertThat(waiterContext.status()).isEqualTo(403);
+        assertThat(kitchen.status()).isEqualTo(403);
+    }
+
+    @Test
     void pixStaysPendingUntilOperatorConfirmsAndSuspendPaysLater() {
         UUID registerId = openRegister();
         api.post("/api/v1/cash/sessions", token, Map.of("registerId", registerId, "openingFund", "20.00"), storeId);
@@ -179,7 +197,10 @@ class CashPosIntegrationTest {
     }
 
     @Test
-    void lastUnitCannotBeSoldTwice() throws Exception {
+    void lastUnitCannotBeSoldTwiceWhenStoreBlocksShortage() throws Exception {
+        // Com a regra padrão (WARN, D-126) a venda sem saldo é permitida; a garantia de concorrência vale no BLOCK.
+        assertThat(api.put("/api/v1/stock/settings", token, Map.of("shortagePolicy", "BLOCK"), storeId).status())
+                .isEqualTo(200);
         UUID registerId = openRegister();
         api.post("/api/v1/cash/sessions", token, Map.of("registerId", registerId, "openingFund", "10.00"), storeId);
         api.post("/api/v1/stock/movements", token, Map.of(

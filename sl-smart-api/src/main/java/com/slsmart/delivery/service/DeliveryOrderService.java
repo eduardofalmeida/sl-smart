@@ -11,6 +11,7 @@ import com.slsmart.customers.service.LoyaltyProgram;
 import com.slsmart.delivery.domain.Coupon;
 import com.slsmart.delivery.domain.DeliveryOrder;
 import com.slsmart.delivery.domain.DeliveryOrderItem;
+import com.slsmart.delivery.domain.DeliveryOrderItemAddon;
 import com.slsmart.delivery.domain.DeliveryStatus;
 import com.slsmart.delivery.domain.DeliveryStatusHistory;
 import com.slsmart.delivery.domain.DeliveryStockState;
@@ -20,6 +21,7 @@ import com.slsmart.delivery.domain.StockDeductOn;
 import com.slsmart.delivery.domain.StoreSettings;
 import com.slsmart.delivery.dto.DeliveryActionRequest;
 import com.slsmart.delivery.dto.DeliveryResponses;
+import com.slsmart.delivery.dto.DeliveryStepBackRequest;
 import com.slsmart.delivery.dto.PublicCheckoutLine;
 import com.slsmart.delivery.dto.PublicCheckoutRequest;
 import com.slsmart.delivery.repository.DeliveryOrderRepository;
@@ -61,7 +63,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -338,6 +339,37 @@ public class DeliveryOrderService {
         return saved(order, AuditActions.DELIVERY_ORDER_DELIVERED);
     }
 
+    /**
+     * Volta uma etapa (D-123): {@code PREPARING → ACCEPTED}, {@code READY → PREPARING} ou {@code DISPATCHED → READY}.
+     * Não mexe em tickets, estoque, venda nem fidelidade e não avisa o cliente.
+     */
+    @Transactional
+    public DeliveryResponses.Order stepBack(UUID id, DeliveryStepBackRequest request) {
+        DeliveryOrder order = lock(id);
+        DeliveryStatus current = order.getStatus();
+        DeliveryStatus previous = current.previousStep();
+        if (previous == null) {
+            throw new BusinessRuleException(current == DeliveryStatus.ACCEPTED
+                    ? "Pedido aceito não volta para novo: a cozinha e o estoque já foram acionados. Cancele, se preciso."
+                    : current == DeliveryStatus.NEW
+                    ? "Pedido novo não tem etapa anterior."
+                    : "Pedido encerrado não volta de etapa.");
+        }
+        String reason = Normalizers.text(request == null ? null : request.reason());
+        if (reason == null) {
+            throw new BusinessRuleException("Informe o motivo para voltar a etapa.");
+        }
+        Instant now = clock.instant();
+        order.stepBack(previous);
+        history.save(new DeliveryStatusHistory(order.getTenantId(), order.getId(), current, previous, reason, now,
+                actor()));
+        DeliveryOrder saved = orders.saveAndFlush(order);
+        events.publishEvent(AuditEvent.of(AuditActions.DELIVERY_ORDER_STEPPED_BACK).entity(ENTITY, saved.getId())
+                .change(Map.of("status", current.name()), Map.of("status", previous.name())).reason(reason).build());
+        publish(saved.getStoreId());
+        return DeliveryResponses.order(saved, history.findByOrderIdOrderByCreatedAtAsc(saved.getId()));
+    }
+
     @Transactional
     public DeliveryResponses.Order cancel(UUID id, DeliveryActionRequest request) {
         DeliveryOrder order = lock(id);
@@ -600,7 +632,9 @@ public class DeliveryOrderService {
     private List<LedgerCommand> stockCommands(DeliveryOrder order, StockReason reason) {
         Map<UUID, BigDecimal> totals = new HashMap<>();
         for (DeliveryOrderItem item : order.getItems()) {
-            for (CatalogPosQuery.StockImpact impact : catalog.stockImpacts(item.getVariantId(), item.getQuantity())) {
+            List<UUID> addonIds = item.getAddons().stream().map(DeliveryOrderItemAddon::getAddonId).toList();
+            for (CatalogPosQuery.StockImpact impact
+                    : catalog.stockImpacts(item.getVariantId(), item.getQuantity(), addonIds)) {
                 totals.merge(impact.variantId(), impact.quantity(), BigDecimal::add);
             }
         }

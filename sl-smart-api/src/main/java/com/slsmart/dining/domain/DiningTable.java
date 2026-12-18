@@ -85,23 +85,23 @@ public class DiningTable extends AuditableEntity {
         this.status = TableStatus.FREE;
     }
 
-    public void occupy() {
+    /** Abrir comanda na mesa: livre, reservada ou já ocupada por outras comandas (D-125). */
+    public void ensureCanOpenTab() {
         ensureActive();
-        if (status == TableStatus.OCCUPIED || status == TableStatus.AWAITING_PAYMENT) {
-            throw new BusinessRuleException("A mesa já está ocupada.");
-        }
-        this.status = TableStatus.OCCUPIED;
     }
 
-    public void awaitPayment() {
-        if (status != TableStatus.OCCUPIED && status != TableStatus.AWAITING_PAYMENT) {
-            throw new BusinessRuleException("A mesa não está ocupada.");
+    /**
+     * Estado derivado das comandas abertas (D-125): sem comandas fica livre (ou segue reservada),
+     * com todas em pré-conta aguarda pagamento, senão está ocupada.
+     */
+    public void syncWithTabs(long openTabs, long awaitingPayment) {
+        if (openTabs + awaitingPayment == 0) {
+            if (status != TableStatus.RESERVED) {
+                this.status = TableStatus.FREE;
+            }
+            return;
         }
-        this.status = TableStatus.AWAITING_PAYMENT;
-    }
-
-    public void free() {
-        this.status = TableStatus.FREE;
+        this.status = openTabs == 0 ? TableStatus.AWAITING_PAYMENT : TableStatus.OCCUPIED;
     }
 
     public void activate() {

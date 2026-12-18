@@ -95,7 +95,8 @@ class DashboardServiceTest {
         when(receivables.openRemaining(tenantId, storeId)).thenReturn(new BigDecimal("30.00"));
         when(payables.openRemaining(tenantId, storeId)).thenReturn(new BigDecimal("10.00"));
         when(finance.dre(from, to, false)).thenReturn(new DreResponse(from, to, new BigDecimal("200.00"),
-                new BigDecimal("40.00"), new BigDecimal("20.00"), new BigDecimal("140.00"), new BigDecimal("5.00")));
+                new BigDecimal("40.00"), new BigDecimal("20.00"), new BigDecimal("140.00"), new BigDecimal("5.00"),
+                BigDecimal.ZERO));
         when(finance.cashFlow(from, to, false)).thenReturn(new CashFlowResponse(from, to, new BigDecimal("120.00"),
                 new BigDecimal("35.00"), new BigDecimal("85.00")));
         when(tables.countOccupied(tenantId, storeId)).thenReturn(3L);

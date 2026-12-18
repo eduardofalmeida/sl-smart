@@ -12,9 +12,14 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { formatMoney } from '@/lib/format'
 import { useAuthorization } from '@/features/auth/hooks/use-current-user'
 import { PERMISSIONS } from '@/features/auth/types'
+import type { Customer } from '@/features/customers/api/customers-api'
+import { CustomerLinkPicker } from '@/features/customers/components/customer-link-picker'
 import { diningApi, diningKeys, type DiningTable } from '../api/dining-api'
+import { ServiceFeeSettingsDialog } from '../components/service-fee-settings-dialog'
+import { TableTabsDialog } from '../components/table-tabs-dialog'
 import { useStoreRealtime } from '../hooks/use-store-realtime'
 
 function useDesktopFloor() {
@@ -42,12 +47,16 @@ export function FloorPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { can } = useAuthorization()
+  const [serviceFeeOpen, setServiceFeeOpen] = React.useState(false)
   const [openTable, setOpenTable] = React.useState<DiningTable | null>(null)
+  const [tabsTable, setTabsTable] = React.useState<DiningTable | null>(null)
+  const [guestName, setGuestName] = React.useState('')
   const [newTable, setNewTable] = React.useState(false)
   const [standalone, setStandalone] = React.useState(false)
   const [name, setName] = React.useState('')
   const [seats, setSeats] = React.useState('4')
   const [covers, setCovers] = React.useState('2')
+  const [customer, setCustomer] = React.useState<Customer | null>(null)
 
   const tables = useQuery({ queryKey: diningKeys.tables, queryFn: diningApi.listTables })
   const refresh = React.useCallback(() => {
@@ -72,6 +81,8 @@ export function FloorPage() {
       toast.success(t('dining.opened'))
       setOpenTable(null)
       setStandalone(false)
+      setCustomer(null)
+      setGuestName('')
       navigate(`/comandas/${tab.id}`)
     },
     onError: (error) => toastApiError(error),
@@ -89,8 +100,9 @@ export function FloorPage() {
 
   function onTable(table: DiningTable) {
     if (!table.active) return
-    if (table.status === 'OCCUPIED' || table.status === 'AWAITING_PAYMENT') {
-      if (table.openTabId) navigate(`/comandas/${table.openTabId}`)
+    // Mesa com comandas abertas mostra todas elas; dali se abre outra comanda na mesma mesa (D-125).
+    if ((table.openTabCount ?? 0) > 0) {
+      setTabsTable(table)
       return
     }
     if (table.status === 'RESERVED') {
@@ -115,11 +127,17 @@ export function FloorPage() {
           <>
             <Button variant="outline" onClick={() => setStandalone(true)}>{t('dining.newTab')}</Button>
             {can(PERMISSIONS.settingsManage) ? (
-              <Button onClick={() => setNewTable(true)}>{t('dining.newTable')}</Button>
+              <>
+                <Button variant="outline" onClick={() => setServiceFeeOpen(true)}>{t('dining.serviceFee.settingsAction')}</Button>
+                <Button onClick={() => setNewTable(true)}>{t('dining.newTable')}</Button>
+              </>
             ) : null}
           </>
         }
       />
+      {can(PERMISSIONS.settingsManage) ? (
+        <ServiceFeeSettingsDialog open={serviceFeeOpen} onOpenChange={setServiceFeeOpen} />
+      ) : null}
       <div className="flex flex-wrap gap-2" aria-label={t('dining.legend')}>
         {(Object.keys(STATUS_VARIANT) as Array<keyof typeof STATUS_VARIANT>).map((status) => (
           <Badge key={status} variant={STATUS_VARIANT[status]}>{t(`dining.tableStatuses.${status}`)}</Badge>
@@ -142,7 +160,7 @@ export function FloorPage() {
                 >
                   <span className="font-semibold">{table.name}</span>
                   <Badge variant={STATUS_VARIANT[table.status]}>{t(`dining.tableStatuses.${table.status}`)}</Badge>
-                  {table.openTabNumber ? <span className="text-xs text-muted-foreground">{table.openTabNumber}</span> : null}
+                  <TableSummary table={table} />
                 </button>
                 {table.status === 'FREE' ? (
                   <button
@@ -176,7 +194,7 @@ export function FloorPage() {
                   >
                     <span className="font-semibold">{table.name}</span>
                     <Badge variant={STATUS_VARIANT[table.status]}>{t(`dining.tableStatuses.${table.status}`)}</Badge>
-                    {table.openTabNumber ? <span className="text-xs text-muted-foreground">{table.openTabNumber}</span> : null}
+                    <TableSummary table={table} />
                   </button>
                   {table.status === 'FREE' ? (
                     <button
@@ -195,21 +213,47 @@ export function FloorPage() {
         </>
       )}
 
-      <Dialog open={Boolean(openTable)} onOpenChange={(open) => { if (!open) setOpenTable(null) }}>
+      <TableTabsDialog
+        table={tabsTable}
+        onOpenChange={(open) => { if (!open) setTabsTable(null) }}
+        onNewTab={(table) => {
+          setTabsTable(null)
+          setCovers('1')
+          setOpenTable(table)
+        }}
+      />
+
+      <Dialog open={Boolean(openTable)} onOpenChange={(open) => { if (!open) { setOpenTable(null); setCustomer(null); setGuestName('') } }}>
         <DialogContent aria-describedby={undefined}>
           <form
             className="grid gap-3"
             onSubmit={(event) => {
               event.preventDefault()
               if (!openTable) return
-              openTab.mutate({ type: 'TABLE', tableId: openTable.id, covers: Number(covers) || 1 })
+              openTab.mutate({
+                type: 'TABLE',
+                tableId: openTable.id,
+                covers: Number(covers) || 1,
+                customerId: customer?.id,
+                guestName: guestName.trim() || undefined,
+              })
             }}
           >
-            <DialogHeader><DialogTitle>{t('dining.openTable')} {openTable?.name}</DialogTitle></DialogHeader>
+            <DialogHeader>
+              <DialogTitle>
+                {(openTable?.openTabCount ?? 0) > 0 ? t('dining.table.newTabOn', { name: openTable?.name }) : `${t('dining.openTable')} ${openTable?.name ?? ''}`}
+              </DialogTitle>
+            </DialogHeader>
+            <div className="grid gap-1.5">
+              <Label htmlFor="guest-name">{t('dining.table.guestName')}</Label>
+              <Input id="guest-name" value={guestName} maxLength={120} onChange={(e) => setGuestName(e.target.value)} aria-describedby="guest-name-hint" />
+              <p id="guest-name-hint" className="text-xs text-muted-foreground">{t('dining.table.guestNameHint')}</p>
+            </div>
             <div className="grid gap-1.5">
               <Label htmlFor="covers">{t('dining.covers')}</Label>
               <Input id="covers" type="number" min={1} max={99} value={covers} onChange={(e) => setCovers(e.target.value)} />
             </div>
+            <CustomerLinkPicker id="open-table-customer" value={customer} onChange={setCustomer} />
             {openTable?.qrToken ? (
               <p>
                 <a href={`/mesa/${openTable.qrToken}`} target="_blank" rel="noreferrer" className="text-sm underline">
@@ -249,13 +293,13 @@ export function FloorPage() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={standalone} onOpenChange={setStandalone}>
+      <Dialog open={standalone} onOpenChange={(open) => { setStandalone(open); if (!open) setCustomer(null) }}>
         <DialogContent aria-describedby={undefined}>
           <form
             className="grid gap-3"
             onSubmit={(event) => {
               event.preventDefault()
-              openTab.mutate({ type: 'STANDALONE', covers: Number(covers) || 1 })
+              openTab.mutate({ type: 'STANDALONE', covers: Number(covers) || 1, customerId: customer?.id })
             }}
           >
             <DialogHeader><DialogTitle>{t('dining.newTab')}</DialogTitle></DialogHeader>
@@ -263,6 +307,7 @@ export function FloorPage() {
               <Label htmlFor="covers-avulsa">{t('dining.covers')}</Label>
               <Input id="covers-avulsa" type="number" min={1} max={99} value={covers} onChange={(e) => setCovers(e.target.value)} />
             </div>
+            <CustomerLinkPicker id="open-tab-customer" value={customer} onChange={setCustomer} />
             <DialogFooter>
               <Button type="submit" disabled={openTab.isPending}>{t('dining.newTab')}</Button>
             </DialogFooter>
@@ -270,5 +315,17 @@ export function FloorPage() {
         </DialogContent>
       </Dialog>
     </div>
+  )
+}
+
+/** Quantidade de comandas abertas e total da mesa no mapa (D-125). */
+function TableSummary({ table }: { table: DiningTable }) {
+  const { t } = useTranslation()
+  const count = table.openTabCount ?? 0
+  if (count === 0) return null
+  return (
+    <span className="text-xs text-muted-foreground">
+      {t('dining.table.summary', { count, total: formatMoney(table.openTotal ?? 0) })}
+    </span>
   )
 }

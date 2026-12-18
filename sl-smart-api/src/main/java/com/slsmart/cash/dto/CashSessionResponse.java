@@ -1,6 +1,7 @@
 package com.slsmart.cash.dto;
 
 import com.slsmart.cash.domain.CashSessionStatus;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -21,6 +22,7 @@ public record CashSessionResponse(
         BigDecimal countedCash,
         BigDecimal difference,
         String notes,
+        @Schema(description = "Taxa de serviço das vendas concluídas na sessão (D-124).") BigDecimal serviceFeeTotal,
         List<CashMovementResponse> movements,
         Instant createdAt,
         Instant updatedAt,

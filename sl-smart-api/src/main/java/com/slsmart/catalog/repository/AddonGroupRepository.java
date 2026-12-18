@@ -35,4 +35,8 @@ public interface AddonGroupRepository extends JpaRepository<AddonGroup, UUID> {
             where p.tenantId = :tenantId and l.groupId = :groupId
             """)
     long countProducts(@Param("tenantId") UUID tenantId, @Param("groupId") UUID groupId);
+
+    /** Opções de adicional pelos ids (insumos baixados na venda, D-126). */
+    @Query("select a from Addon a where a.id in :ids")
+    List<com.slsmart.catalog.domain.Addon> findAddons(@Param("ids") Collection<UUID> ids);
 }

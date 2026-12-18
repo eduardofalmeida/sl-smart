@@ -63,6 +63,8 @@ export interface CashSession {
   countedCash?: Money | null
   difference?: Money | null
   notes?: string
+  /** Taxa de serviço das vendas concluídas na sessão (D-124). */
+  serviceFeeTotal?: Money
   movements: CashMovement[]
   version: number
 }
@@ -75,11 +77,17 @@ export interface CashRegister {
   version: number
 }
 
+export interface PosCategory {
+  id: string
+  name: string
+  parentId?: string | null
+}
+
 export interface PosContext {
   session: CashSession | null
   operator: { maxDiscountPercent?: Money | null; hasOperationPin: boolean }
   paymentMethods: PaymentMethod[]
-  categories: Array<{ id: string; name: string; parentId?: string | null }>
+  categories: PosCategory[]
   favoriteVariantIds: string[]
 }
 
@@ -123,8 +131,12 @@ export interface Sale {
   subtotal: Money
   discountAmount: Money
   surchargeAmount: Money
+  /** Taxa de serviço da comanda, separada do acréscimo (D-124). */
+  serviceFeeAmount?: Money
   total: Money
   changeAmount: Money
+  /** Insumos que faltaram nesta venda; só vem quando a loja avisa e vende (D-126). */
+  stockWarnings?: string[]
   items: SaleItem[]
   payments: SalePayment[]
   createdAt: string
@@ -141,10 +153,13 @@ export interface AddonGroup {
 export interface PosItem {
   item: StoreItem
   addonGroups: AddonGroup[]
+  /** Ingredientes da ficha técnica, para atalhos "Sem X" na observação (D-126). */
+  ingredients?: string[]
 }
 
 export const posKeys = {
   context: ['pos', 'context'] as const,
+  categories: ['pos', 'categories'] as const,
   currentSession: ['cash', 'current'] as const,
   items: (search: string, categoryId?: string) => ['pos', 'items', search, categoryId] as const,
   item: (id: string) => ['pos', 'item', id] as const,
@@ -171,6 +186,11 @@ export function refreshSellableCatalog(queryClient: QueryClient): Promise<void> 
 export const posApi = {
   async context(): Promise<PosContext> {
     const { data } = await apiClient.get<PosContext>('/pos/context')
+    return data
+  },
+  /** Categorias ativas para filtrar a venda; liberado também a quem só opera comandas. */
+  async categories(): Promise<PosCategory[]> {
+    const { data } = await apiClient.get<PosCategory[]>('/pos/categories')
     return data
   },
   async listItems(search: string, categoryId: string | undefined, page: PageParams): Promise<Page<StoreItem>> {

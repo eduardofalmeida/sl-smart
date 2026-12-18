@@ -86,7 +86,8 @@ class DiningTableServiceTest {
 
         assertThat(service.deactivate(table.getId()).active()).isFalse();
         assertThat(service.activate(table.getId()).active()).isTrue();
-        table.occupy();
+        table.syncWithTabs(1, 0);
+        assertThat(table.getStatus()).isEqualTo(TableStatus.OCCUPIED);
         assertThatThrownBy(() -> service.deactivate(table.getId())).isInstanceOf(BusinessRuleException.class);
     }
 }

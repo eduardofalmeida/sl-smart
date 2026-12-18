@@ -7,8 +7,10 @@ import { toast } from 'sonner'
 import { z } from 'zod'
 import { Button } from '@/components/ui/button'
 import { Form } from '@/components/ui/form'
-import { SelectField, TextareaField, TextField } from '@/components/ui/form-fields'
+import { CheckboxField, SelectField, TextareaField, TextField } from '@/components/ui/form-fields'
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet'
+import { KitchenStationField } from '@/features/dining/components/kitchen-station-field'
+import { stationFormValue, stationPayload } from '@/features/dining/components/kitchen-station-value'
 import { emptyToUndefined } from '@/lib/format'
 import { reportFormError } from '@/lib/forms'
 import { catalogApi, catalogKeys, type Category } from '../api/catalog-api'
@@ -18,9 +20,11 @@ interface CategoryForm {
   parentId: string
   description: string
   sortOrder: string
+  kitchenStationCode: string
+  serviceFeeExempt: boolean
 }
 
-const FIELDS = ['name', 'parentId', 'description', 'sortOrder'] as const
+const FIELDS = ['name', 'parentId', 'description', 'sortOrder', 'kitchenStationCode', 'serviceFeeExempt'] as const
 const NONE = '__none__'
 
 interface CategoryFormSheetProps {
@@ -36,6 +40,8 @@ function toForm(category: Category | undefined): CategoryForm {
     parentId: category?.parentId ?? NONE,
     description: category?.description ?? '',
     sortOrder: category ? String(category.sortOrder) : '0',
+    kitchenStationCode: stationFormValue(category?.kitchenStationCode),
+    serviceFeeExempt: category?.serviceFeeExempt ?? false,
   }
 }
 
@@ -55,6 +61,8 @@ function CategoryFormContent({
     parentId: z.string(),
     description: z.string().max(255, t('validation.maxLength', { count: 255 })),
     sortOrder: z.string().regex(/^\d{1,4}$/, t('catalog.validation.sortOrder')),
+    kitchenStationCode: z.string(),
+    serviceFeeExempt: z.boolean(),
   })
   const form = useForm<CategoryForm>({ resolver: zodResolver(schema), defaultValues: toForm(category) })
   const save = useMutation({
@@ -64,6 +72,8 @@ function CategoryFormContent({
         parentId: values.parentId === NONE ? undefined : values.parentId,
         description: emptyToUndefined(values.description),
         sortOrder: Number(values.sortOrder),
+        kitchenStationCode: stationPayload(values.kitchenStationCode),
+        serviceFeeExempt: values.serviceFeeExempt,
       }
       return category
         ? catalogApi.updateCategory(category.id, { ...payload, version: category.version })
@@ -95,6 +105,17 @@ function CategoryFormContent({
             description={t('catalog.categories.parentHint')}
           />
           <TextField name="sortOrder" label={t('catalog.sortOrder')} inputMode="numeric" />
+          <KitchenStationField
+            name="kitchenStationCode"
+            label={t('kitchen.stationField')}
+            inheritLabel={t('kitchen.categoryInherit')}
+            current={category?.kitchenStationCode}
+          />
+          <CheckboxField
+            name="serviceFeeExempt"
+            label={t('dining.serviceFee.exempt')}
+            description={t('dining.serviceFee.categoryExemptHint')}
+          />
           <TextareaField name="description" label={t('common.description')} />
         </SheetBody>
         <SheetFooter className="sm:flex-row sm:justify-end">

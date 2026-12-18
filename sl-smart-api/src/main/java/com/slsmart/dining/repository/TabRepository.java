@@ -23,7 +23,10 @@ public interface TabRepository extends JpaRepository<Tab, UUID> {
 
     List<Tab> findByStoreIdAndStatusIn(UUID storeId, List<TabStatus> statuses);
 
-    Optional<Tab> findByDiningTableIdAndStatusIn(UUID tableId, List<TabStatus> statuses);
+    /** Comandas da mesa no estado pedido, da mais antiga para a mais nova (D-125). */
+    List<Tab> findByDiningTableIdAndStatusInOrderByCreatedAtAsc(UUID tableId, List<TabStatus> statuses);
+
+    long countByDiningTableIdAndStatus(UUID tableId, TabStatus status);
 
     Page<Tab> findByStoreId(UUID storeId, Pageable pageable);
 

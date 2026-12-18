@@ -13,6 +13,7 @@ import com.slsmart.cash.dto.ReopenSessionRequest;
 import com.slsmart.cash.repository.CashMovementRepository;
 import com.slsmart.cash.repository.CashSessionRepository;
 import com.slsmart.identity.domain.AppUser;
+import com.slsmart.sales.repository.SaleRepository;
 import com.slsmart.sales.service.PosOperatorService;
 import com.slsmart.shared.audit.AuditActions;
 import com.slsmart.shared.audit.AuditEvent;
@@ -48,17 +49,19 @@ public class CashSessionService {
     private final CashMovementRepository movements;
     private final CashRegisterService registers;
     private final PosOperatorService operators;
+    private final SaleRepository sales;
     private final CrossTenantGuard crossTenantGuard;
     private final ApplicationEventPublisher events;
     private final Clock clock;
 
     public CashSessionService(CashSessionRepository sessions, CashMovementRepository movements,
-                              CashRegisterService registers, PosOperatorService operators,
+                              CashRegisterService registers, PosOperatorService operators, SaleRepository sales,
                               CrossTenantGuard crossTenantGuard, ApplicationEventPublisher events, Clock clock) {
         this.sessions = sessions;
         this.movements = movements;
         this.registers = registers;
         this.operators = operators;
+        this.sales = sales;
         this.crossTenantGuard = crossTenantGuard;
         this.events = events;
         this.clock = clock;
@@ -135,6 +138,8 @@ public class CashSessionService {
         CashSessionResponse response = toResponse(saved);
         events.publishEvent(AuditEvent.of(AuditActions.CASH_SESSION_CLOSED).entity(ENTITY, id)
                 .change(null, response).build());
+        events.publishEvent(new CashSessionClosedEvent(saved.getTenantId(), saved.getStoreId(), id,
+                saved.getOpenedAt()));
         return response;
     }
 
@@ -243,6 +248,8 @@ public class CashSessionService {
 
     private CashSessionResponse toResponse(CashSession session) {
         String registerName = registers.load(session.getRegisterId()).getName();
-        return CashResponses.session(session, registerName, movements.findBySessionIdOrderByCreatedAtAsc(session.getId()));
+        BigDecimal serviceFees = sales.serviceFeesInSession(session.getId());
+        return CashResponses.session(session, registerName, movements.findBySessionIdOrderByCreatedAtAsc(session.getId()),
+                serviceFees == null ? BigDecimal.ZERO.setScale(2) : serviceFees);
     }
 }

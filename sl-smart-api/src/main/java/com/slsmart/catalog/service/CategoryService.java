@@ -74,8 +74,11 @@ public class CategoryService {
         String name = request.name().trim();
         UUID parentId = validateParent(tenantId, request.parentId(), null);
         ensureNameAvailable(tenantId, parentId, name, null);
-        Category category = repository.saveAndFlush(new Category(tenantId, parentId, name,
-                Normalizers.text(request.description()), sortOrder(request)));
+        Category draft = new Category(tenantId, parentId, name, Normalizers.text(request.description()),
+                sortOrder(request));
+        draft.assignKitchenStation(CatalogValues.stationCode(request.kitchenStationCode()));
+        draft.setServiceFeeExempt(Boolean.TRUE.equals(request.serviceFeeExempt()));
+        Category category = repository.saveAndFlush(draft);
         CategoryResponse response = toResponse(category);
         events.publishEvent(AuditEvent.of(AuditActions.CATEGORY_CREATED).entity(ENTITY, category.getId())
                 .change(null, response).build());
@@ -102,6 +105,8 @@ public class CategoryService {
         ensureNameAvailable(tenantId, parentId, name, id);
         CategoryResponse before = toResponse(category);
         category.update(parentId, name, Normalizers.text(request.description()), sortOrder(request));
+        category.assignKitchenStation(CatalogValues.stationCode(request.kitchenStationCode()));
+        category.setServiceFeeExempt(Boolean.TRUE.equals(request.serviceFeeExempt()));
         CategoryResponse after = toResponse(repository.saveAndFlush(category));
         events.publishEvent(AuditEvent.of(AuditActions.CATEGORY_UPDATED).entity(ENTITY, id).change(before, after).build());
         return after;

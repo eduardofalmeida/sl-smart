@@ -2,6 +2,8 @@ package com.slsmart.catalog.domain;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
@@ -41,16 +43,26 @@ public class RecipeItem {
     @Column(name = "sort_order", nullable = false)
     private int sortOrder;
 
-    RecipeItem(ProductVariant variant, UUID ingredientVariantId, BigDecimal quantity, int sortOrder) {
+    /** Unidade em que o usuário digitou; nula quando é a própria unidade do insumo (D-126). */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "input_unit", length = 3)
+    private MeasureUnit inputUnit;
+
+    @Column(name = "input_quantity")
+    private BigDecimal inputQuantity;
+
+    RecipeItem(ProductVariant variant, UUID ingredientVariantId, RecipeLine line, int sortOrder) {
         this.id = UUID.randomUUID();
         this.tenantId = variant.getTenantId();
         this.variant = variant;
         this.ingredientVariantId = ingredientVariantId;
-        update(quantity, sortOrder);
+        update(line, sortOrder);
     }
 
-    void update(BigDecimal quantity, int sortOrder) {
-        this.quantity = quantity;
+    void update(RecipeLine line, int sortOrder) {
+        this.quantity = line.quantity();
+        this.inputUnit = line.inputUnit();
+        this.inputQuantity = line.inputUnit() == null ? null : line.inputQuantity();
         this.sortOrder = sortOrder;
     }
 }

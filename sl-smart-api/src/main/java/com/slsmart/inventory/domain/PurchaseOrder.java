@@ -1,5 +1,6 @@
 package com.slsmart.inventory.domain;
 
+import com.slsmart.catalog.domain.MeasureUnit;
 import com.slsmart.shared.domain.AuditableEntity;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
@@ -63,7 +64,12 @@ public class PurchaseOrder extends AuditableEntity {
     }
 
     public void addItem(UUID variantId, BigDecimal quantity, BigDecimal unitCost) {
-        items.add(new PurchaseOrderItem(this, variantId, quantity, unitCost));
+        addItem(variantId, quantity, unitCost, null, null);
+    }
+
+    public void addItem(UUID variantId, BigDecimal quantity, BigDecimal unitCost, MeasureUnit purchaseUnit,
+                        BigDecimal purchaseFactor) {
+        items.add(new PurchaseOrderItem(this, variantId, quantity, unitCost, purchaseUnit, purchaseFactor));
     }
 
     public void replaceDraft(UUID supplierId, LocalDate expectedDate, String notes) {

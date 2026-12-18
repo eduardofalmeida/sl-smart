@@ -12,6 +12,7 @@ export type ReportKind =
   | 'AUDIT'
   | 'MARGIN'
   | 'ABC'
+  | 'SERVICE_FEES'
 
 export interface NamedAmount {
   name: string

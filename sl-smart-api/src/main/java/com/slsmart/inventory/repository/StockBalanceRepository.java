@@ -76,9 +76,9 @@ public interface StockBalanceRepository extends JpaRepository<StockBalance, UUID
               and v.product.trackStock = true
               and v.product.minStock is not null
               and b.quantity <= v.product.minStock
-              and (:search is null or lower(v.product.name) like lower(concat('%', :search, '%'))
-                   or lower(v.name) like lower(concat('%', :search, '%')))
+              and (:search is null or lower(v.product.name) like :search or lower(v.name) like :search)
             """)
+    /** {@code search} já vem em minúsculas com curingas ({@code %termo%}), ou nulo para não filtrar. */
     org.springframework.data.domain.Page<StockBalance> lowStock(@Param("storeId") UUID storeId,
                                                                 @Param("search") String search,
                                                                 org.springframework.data.domain.Pageable pageable);

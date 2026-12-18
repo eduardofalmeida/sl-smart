@@ -13,6 +13,8 @@ import com.slsmart.catalog.domain.MeasureUnit;
 import com.slsmart.catalog.domain.ProductType;
 import com.slsmart.catalog.dto.StoreItem;
 import com.slsmart.catalog.service.CatalogPosQuery;
+import com.slsmart.customers.domain.Customer;
+import com.slsmart.customers.service.CustomerService;
 import com.slsmart.dining.domain.DiningTable;
 import com.slsmart.dining.domain.Tab;
 import com.slsmart.dining.domain.TabItemStatus;
@@ -20,9 +22,12 @@ import com.slsmart.dining.domain.TabStatus;
 import com.slsmart.dining.domain.TabType;
 import com.slsmart.dining.dto.CloseTabRequest;
 import com.slsmart.dining.dto.MergeTabRequest;
+import com.slsmart.dining.dto.MoveTabItemsRequest;
 import com.slsmart.dining.dto.OpenTabRequest;
 import com.slsmart.dining.dto.SendToKitchenRequest;
 import com.slsmart.dining.dto.SplitTabRequest;
+import com.slsmart.dining.dto.TabServiceFeeRequest;
+import com.slsmart.dining.dto.TabCustomerRequest;
 import com.slsmart.dining.dto.TabItemRequest;
 import com.slsmart.dining.dto.TabResponse;
 import com.slsmart.dining.dto.TransferTabRequest;
@@ -34,6 +39,7 @@ import com.slsmart.realtime.KitchenItemUpdatedEvent;
 import com.slsmart.sales.domain.SaleStatus;
 import com.slsmart.sales.dto.SalePaymentRequest;
 import com.slsmart.sales.dto.SaleResponse;
+import com.slsmart.sales.dto.ServiceCharge;
 import com.slsmart.sales.service.IdempotencyService;
 import com.slsmart.sales.service.SaleService;
 import com.slsmart.shared.exception.BusinessRuleException;
@@ -86,6 +92,8 @@ class TabServiceTest {
     @Mock
     private CrossTenantGuard crossTenantGuard;
     @Mock
+    private CustomerService customers;
+    @Mock
     private ApplicationEventPublisher events;
 
     private TabService service;
@@ -94,10 +102,15 @@ class TabServiceTest {
     private final UUID userId = UUID.randomUUID();
     private final Map<UUID, Tab> stored = new HashMap<>();
 
+    @Mock
+    private com.slsmart.dining.service.ServiceFeeSettingsService serviceFees;
+    @Mock
+    private com.slsmart.catalog.service.ServiceFeeEligibilityQuery feeEligibility;
+
     @BeforeEach
     void setUp() {
-        service = new TabService(tabs, tables, catalog, kitchen, sales, idempotency, crossTenantGuard, events,
-                Clock.fixed(Instant.parse("2026-10-30T15:00:00Z"), ZoneOffset.UTC));
+        service = new TabService(tabs, tables, catalog, kitchen, sales, idempotency, crossTenantGuard, customers,
+                serviceFees, feeEligibility, events, Clock.fixed(Instant.parse("2026-10-30T15:00:00Z"), ZoneOffset.UTC));
         TenantContext.enterTenant(tenantId);
         StoreContext.set(storeId);
         authenticate();
@@ -238,8 +251,9 @@ class TabServiceTest {
         assertThat(split.items()).hasSize(1);
 
         TabResponse replay = new TabResponse(tableTab.getId(), storeId, TabType.TABLE, TabStatus.CLOSED, "C-x",
-                target.getId(), "Mesa 2", userId, null, null, null, 1, null, null, BigDecimal.ZERO, BigDecimal.ZERO,
-                BigDecimal.ZERO, BigDecimal.ZERO, List.of(), null, Instant.parse("2026-10-30T15:00:00Z"),
+                target.getId(), "Mesa 2", userId, null, null, null, 1, null, null, null, null, BigDecimal.ZERO,
+                BigDecimal.ZERO,
+                BigDecimal.ZERO, null, false, null, BigDecimal.ZERO, BigDecimal.ZERO, List.of(), null, Instant.parse("2026-10-30T15:00:00Z"),
                 Instant.parse("2026-10-30T15:00:00Z"), Instant.parse("2026-10-30T15:00:00Z"), 0L);
         when(idempotency.run(eq("k1"), any(), eq(TabResponse.class), any(), any(), any())).thenReturn(replay);
         assertThat(service.close(tableTab.getId(), close(null), "k1").id()).isEqualTo(tableTab.getId());
@@ -274,17 +288,212 @@ class TabServiceTest {
                 .isInstanceOf(ResourceNotFoundException.class);
     }
 
+    @Test
+    void customerLinksOnOpenChangesAndFeedsTheSale() {
+        Customer ana = new Customer(tenantId, "Ana", null, null, "11988887777", null, BigDecimal.ZERO, false,
+                Instant.parse("2026-10-30T15:00:00Z"));
+        Customer bia = new Customer(tenantId, "Bia", null, null, "11977776666", null, BigDecimal.ZERO, false,
+                Instant.parse("2026-10-30T15:00:00Z"));
+        when(customers.requireActive(ana.getId())).thenReturn(ana);
+        when(customers.requireActive(bia.getId())).thenReturn(bia);
+        when(customers.names(any())).thenAnswer(invocation -> {
+            java.util.Collection<UUID> ids = invocation.getArgument(0);
+            Map<UUID, String> names = new HashMap<>();
+            ids.forEach(id -> names.put(id, id.equals(ana.getId()) ? "Ana" : "Bia"));
+            return names;
+        });
+        UUID drink = UUID.randomUUID();
+        when(catalog.requireSellable(drink)).thenReturn(priced(drink, "Pilsen", false, List.of()));
+
+        TabResponse opened = service.open(new OpenTabRequest(TabType.STANDALONE, null, null, null, 1, null,
+                ana.getId()));
+        assertThat(opened.customerId()).isEqualTo(ana.getId());
+        assertThat(opened.customerName()).isEqualTo("Ana");
+        Tab tab = persisted(opened);
+
+        TabResponse changed = service.linkCustomer(tab.getId(), new TabCustomerRequest(bia.getId()));
+        assertThat(changed.customerName()).isEqualTo("Bia");
+        TabResponse unlinked = service.linkCustomer(tab.getId(), new TabCustomerRequest(null));
+        assertThat(unlinked.customerId()).isNull();
+        assertThat(unlinked.customerName()).isNull();
+        service.linkCustomer(tab.getId(), new TabCustomerRequest(ana.getId()));
+
+        service.addItem(tab.getId(), item(drink, null));
+        stubSale();
+        service.close(tab.getId(), close(null), "with-customer");
+        verify(sales).completeFromTab(eq(tab.getId()), any(), any(), any(), any(), eq(ana.getId()), any(), any(),
+                any(), any());
+
+        Tab other = persisted(service.open(new OpenTabRequest(TabType.STANDALONE, null, null, null, 1, null)));
+        service.addItem(other.getId(), item(drink, null));
+        CloseTabRequest explicit = new CloseTabRequest(null, null, null, bia.getId(), null, null,
+                List.of(new SalePaymentRequest(UUID.randomUUID(), new BigDecimal("8.90"), new BigDecimal("10.00"))),
+                null);
+        service.close(other.getId(), explicit, "explicit");
+        verify(sales).completeFromTab(eq(other.getId()), any(), any(), any(), any(), eq(bia.getId()), any(), any(),
+                any(), any());
+        assertThat(other.getCustomerId()).isNull();
+
+        Tab closed = tab;
+        assertThatThrownBy(() -> service.linkCustomer(closed.getId(), new TabCustomerRequest(bia.getId())))
+                .isInstanceOf(BusinessRuleException.class);
+        org.mockito.Mockito.verify(events, org.mockito.Mockito.atLeast(4)).publishEvent(any(Object.class));
+    }
+
+    @Test
+    void mergeKeepsTheSourceCustomerWhenTargetHasNone() {
+        Customer ana = new Customer(tenantId, "Ana", null, null, "11988887777", null, BigDecimal.ZERO, false,
+                Instant.parse("2026-10-30T15:00:00Z"));
+        when(customers.requireActive(ana.getId())).thenReturn(ana);
+        when(customers.names(any())).thenReturn(Map.of(ana.getId(), "Ana"));
+        UUID drink = UUID.randomUUID();
+        when(catalog.requireSellable(drink)).thenReturn(priced(drink, "Pilsen", false, List.of()));
+        Tab target = persisted(service.open(new OpenTabRequest(TabType.STANDALONE, null, null, null, 1, null)));
+        Tab source = persisted(service.open(new OpenTabRequest(TabType.STANDALONE, null, null, null, 1, null,
+                ana.getId())));
+        service.addItem(source.getId(), item(drink, null));
+
+        TabResponse merged = service.merge(target.getId(), new MergeTabRequest(source.getId()));
+
+        assertThat(merged.customerId()).isEqualTo(ana.getId());
+        assertThat(merged.customerName()).isEqualTo("Ana");
+    }
+
+    @Test
+    void moveItemsBetweenTabsWithGuardsAndRecalculatedExemption() {
+        DiningTable table = new DiningTable(tenantId, storeId, "Mesa 5", 6, 0, 0);
+        when(tables.load(table.getId())).thenReturn(table);
+        Tab source = remember(new Tab(tenantId, storeId, TabType.TABLE, "C-10", table.getId(), userId, "João",
+                null, null, 1, null));
+        Tab target = remember(new Tab(tenantId, storeId, TabType.TABLE, "C-11", source.getDiningTableId(), userId,
+                "Maria", null, null, 1, null));
+        target.applyServiceFeePercent(new BigDecimal("10.00"));
+        UUID productId = UUID.randomUUID();
+        var moving = source.addItem(UUID.randomUUID(), productId, "Couvert", BigDecimal.ONE, new BigDecimal("12.00"),
+                null, false);
+        var billed = source.addItem(UUID.randomUUID(), UUID.randomUUID(), "Pilsen", BigDecimal.ONE,
+                new BigDecimal("8.90"), null, false);
+        billed.markBilled(UUID.randomUUID());
+        when(feeEligibility.exempt(productId)).thenReturn(true);
+
+        assertThatThrownBy(() -> service.moveItems(source.getId(),
+                new MoveTabItemsRequest(source.getId(), List.of(moving.getId()))))
+                .isInstanceOf(BusinessRuleException.class);
+        assertThatThrownBy(() -> service.moveItems(source.getId(),
+                new MoveTabItemsRequest(target.getId(), List.of(UUID.randomUUID()))))
+                .isInstanceOf(BusinessRuleException.class);
+        assertThatThrownBy(() -> service.moveItems(source.getId(),
+                new MoveTabItemsRequest(target.getId(), List.of(billed.getId()))))
+                .isInstanceOf(BusinessRuleException.class);
+
+        TabResponse after = service.moveItems(source.getId(),
+                new MoveTabItemsRequest(target.getId(), List.of(moving.getId())));
+        assertThat(after.items()).extracting(TabResponse.Item::displayName).containsExactly("Pilsen");
+        assertThat(target.getItems()).containsExactly(moving);
+        assertThat(moving.isServiceFeeExempt()).isTrue();
+    }
+
+    @Test
+    void qrGuestNeedsANameAndResumesTheTabWithTheSameName() {
+        DiningTable table = new DiningTable(tenantId, storeId, "Mesa QR", 4, 0, 0);
+        Tab ana = remember(new Tab(tenantId, storeId, TabType.TABLE, "C-20", table.getId(), null, "Ana",
+                null, null, 1, null));
+        when(tabs.findByDiningTableIdAndStatusInOrderByCreatedAtAsc(eq(table.getId()), any()))
+                .thenReturn(List.of(ana));
+        assertThatThrownBy(() -> service.openOrReuseGuest(table, "  ")).isInstanceOf(BusinessRuleException.class);
+        assertThat(service.openOrReuseGuest(table, " ANA ")).isSameAs(ana);
+        Tab bia = service.openOrReuseGuest(table, "Bia");
+        assertThat(bia).isNotSameAs(ana);
+        assertThat(bia.getGuestName()).isEqualTo("Bia");
+        assertThat(bia.getQrToken()).isNull();
+        org.mockito.Mockito.verify(tables).sync(table.getId());
+    }
+
     private Tab remember(Tab tab) {
         stored.put(tab.getId(), tab);
         return tab;
+    }
+
+    @Test
+    void serviceFeeOnEligibleItemsWaiverWithReasonAndPartialClose() {
+        when(serviceFees.percentForNewTab(storeId)).thenReturn(new BigDecimal("10.00"));
+        UUID dishProduct = UUID.randomUUID();
+        UUID coverProduct = UUID.randomUUID();
+        UUID dish = UUID.randomUUID();
+        UUID cover = UUID.randomUUID();
+        when(catalog.requireSellable(dish)).thenReturn(pricedAt(dish, dishProduct, "Moqueca", "80.00"));
+        when(catalog.requireSellable(cover)).thenReturn(pricedAt(cover, coverProduct, "Couvert", "20.00"));
+        when(feeEligibility.exempt(dishProduct)).thenReturn(false);
+        when(feeEligibility.exempt(coverProduct)).thenReturn(true);
+
+        Tab tab = persisted(service.open(new OpenTabRequest(TabType.STANDALONE, null, null, null, 1, null)));
+        service.addItem(tab.getId(), item(dish, null));
+        TabResponse full = service.addItem(tab.getId(), item(cover, null));
+        assertThat(full.serviceFeePercent()).isEqualByComparingTo("10.00");
+        assertThat(full.serviceFeeAmount()).isEqualByComparingTo("8.00");
+        assertThat(full.total()).isEqualByComparingTo("108.00");
+
+        assertThatThrownBy(() -> service.setServiceFee(tab.getId(), new TabServiceFeeRequest(true, "   ")))
+                .isInstanceOf(BusinessRuleException.class).hasMessageContaining("motivo");
+        TabResponse waived = service.setServiceFee(tab.getId(), new TabServiceFeeRequest(true, " Reclamação "));
+        assertThat(waived.serviceFeeWaived()).isTrue();
+        assertThat(waived.serviceFeeReason()).isEqualTo("Reclamação");
+        assertThat(waived.serviceFeeAmount()).isEqualByComparingTo("0");
+        assertThat(waived.total()).isEqualByComparingTo("100.00");
+        assertThatThrownBy(() -> service.setServiceFee(tab.getId(), new TabServiceFeeRequest(true, "de novo")))
+                .isInstanceOf(BusinessRuleException.class);
+        org.mockito.ArgumentCaptor<Object> published = org.mockito.ArgumentCaptor.forClass(Object.class);
+        verify(events, org.mockito.Mockito.atLeastOnce()).publishEvent(published.capture());
+        assertThat(published.getAllValues()).filteredOn(com.slsmart.shared.audit.AuditEvent.class::isInstance)
+                .map(com.slsmart.shared.audit.AuditEvent.class::cast)
+                .filteredOn(event -> event.action().equals(com.slsmart.shared.audit.AuditActions.TAB_SERVICE_FEE_CHANGED))
+                .singleElement().satisfies(event -> assertThat(event.reason()).isEqualTo("Reclamação"));
+        assertThat(service.setServiceFee(tab.getId(), new TabServiceFeeRequest(false, "Gerente liberou"))
+                .serviceFeeAmount()).isEqualByComparingTo("8.00");
+
+        Tab split = persisted(service.split(tab.getId(), new SplitTabRequest(List.of(tab.getItems().get(0).getId()))));
+        assertThat(split.getServiceFeePercent()).isEqualByComparingTo("10.00");
+        assertThat(split.serviceFee()).isEqualByComparingTo("8.00");
+        assertThat(tab.serviceFee()).isEqualByComparingTo("0.00");
+
+        stubSale();
+        service.close(split.getId(), close(null), "fee-close");
+        org.mockito.ArgumentCaptor<ServiceCharge> charge = org.mockito.ArgumentCaptor.forClass(ServiceCharge.class);
+        verify(sales).completeFromTab(eq(split.getId()), any(), any(), any(), any(), any(), any(), any(), any(),
+                charge.capture());
+        assertThat(charge.getValue().amount()).isEqualByComparingTo("8.00");
+        assertThat(charge.getValue().waiterId()).isEqualTo(userId);
+    }
+
+    @Test
+    void tabOpenedWhileTheStoreChargesNothingHasNoServiceFee() {
+        when(serviceFees.percentForNewTab(storeId)).thenReturn(null);
+        UUID drink = UUID.randomUUID();
+        when(catalog.requireSellable(drink)).thenReturn(priced(drink, "Pilsen", false, List.of()));
+        Tab tab = persisted(service.open(new OpenTabRequest(TabType.STANDALONE, null, null, null, 1, null)));
+        TabResponse response = service.addItem(tab.getId(), item(drink, null));
+
+        assertThat(response.serviceFeePercent()).isNull();
+        assertThat(response.serviceFeeAmount()).isEqualByComparingTo("0");
+        assertThat(response.total()).isEqualByComparingTo("8.90");
+        org.mockito.Mockito.verifyNoInteractions(feeEligibility);
+        assertThatThrownBy(() -> service.setServiceFee(tab.getId(), new TabServiceFeeRequest(true, "motivo")))
+                .isInstanceOf(BusinessRuleException.class).hasMessageContaining("não tem taxa");
+    }
+
+    private CatalogPosQuery.PricedLine pricedAt(UUID variantId, UUID productId, String name, String price) {
+        BigDecimal value = new BigDecimal(price);
+        StoreItem item = new StoreItem(variantId, productId, name, null, name, null, List.of(), null, null,
+                ProductType.STANDARD, MeasureUnit.UN, false, false, value, value, value, null, null);
+        return new CatalogPosQuery.PricedLine(item, null, List.of());
     }
 
     private void stubSale() {
         Instant now = Instant.parse("2026-10-30T15:00:00Z");
         SaleResponse sale = new SaleResponse(UUID.randomUUID(), storeId, UUID.randomUUID(), null, "V-1",
                 SaleStatus.COMPLETED, userId, null, null, null, new BigDecimal("8.90"), BigDecimal.ZERO, BigDecimal.ZERO,
-                new BigDecimal("8.90"), BigDecimal.ZERO, true, null, null, List.of(), List.of(), now, now, 0L);
-        when(sales.completeFromTab(any(), any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(sale);
+                BigDecimal.ZERO, null, new BigDecimal("8.90"), BigDecimal.ZERO, true, null, null, null, List.of(), List.of(), now, now, 0L);
+        when(sales.completeFromTab(any(), any(), any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(sale);
     }
 
     private Tab persisted(TabResponse response) {

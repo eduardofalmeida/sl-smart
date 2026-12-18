@@ -7,6 +7,7 @@ import com.slsmart.dining.domain.TabItemStatus;
 import com.slsmart.dining.service.DiningQuery;
 import com.slsmart.inventory.domain.DocumentNumbers;
 import com.slsmart.kitchen.domain.KitchenItemStatus;
+import com.slsmart.catalog.service.KitchenRoutingQuery;
 import com.slsmart.kitchen.domain.KitchenStation;
 import com.slsmart.kitchen.domain.KitchenTicket;
 import com.slsmart.kitchen.domain.KitchenTicketItem;
@@ -22,6 +23,8 @@ import com.slsmart.shared.tenant.StoreContext;
 import com.slsmart.shared.tenant.TenantContext;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -40,15 +43,18 @@ public class KitchenTicketService {
     private final KitchenTicketRepository tickets;
     private final KitchenStationService stations;
     private final DiningQuery dining;
+    private final KitchenRoutingQuery routing;
     private final CrossTenantGuard crossTenantGuard;
     private final ApplicationEventPublisher events;
     private final Clock clock;
 
     public KitchenTicketService(KitchenTicketRepository tickets, KitchenStationService stations, DiningQuery dining,
-                                CrossTenantGuard crossTenantGuard, ApplicationEventPublisher events, Clock clock) {
+                                KitchenRoutingQuery routing, CrossTenantGuard crossTenantGuard,
+                                ApplicationEventPublisher events, Clock clock) {
         this.tickets = tickets;
         this.stations = stations;
         this.dining = dining;
+        this.routing = routing;
         this.crossTenantGuard = crossTenantGuard;
         this.events = events;
         this.clock = clock;
@@ -69,16 +75,44 @@ public class KitchenTicketService {
                 .toList();
     }
 
+    /**
+     * Abre um ticket por estação (D-122). Com {@code stationId}, todos os itens vão para ela; sem ele, cada item
+     * segue o código do produto, da categoria ou da categoria pai e, sem estação ativa, a estação padrão da loja.
+     * Comanda, QR da mesa e aceite do delivery passam por aqui.
+     */
     @Transactional
     public void openTickets(Tab tab, List<TabItem> items, UUID stationId, Instant sentAt) {
-        KitchenStation station = stationId == null ? stations.defaultStation() : stations.requireActive(stationId);
-        KitchenTicket ticket = new KitchenTicket(TenantContext.requireTenantId(), tab.getStoreId(), station.getId(),
-                tab.getId(), DocumentNumbers.next("K", clock));
-        for (TabItem item : items) {
-            ticket.addItem(item.getId(), item.getDisplayName(), item.getQuantity(), item.getNotes(),
-                    addonSummary(item), sentAt);
+        if (items.isEmpty()) {
+            return;
         }
-        tickets.saveAndFlush(ticket);
+        Map<UUID, List<TabItem>> byStation = new LinkedHashMap<>();
+        if (stationId != null) {
+            byStation.put(stations.requireActive(stationId).getId(), items);
+        } else {
+            Map<String, KitchenStation> active = stations.activeByCode();
+            Map<UUID, List<String>> preferences = routing.stationPreferences(
+                    items.stream().map(TabItem::getProductId).toList());
+            KitchenStation fallback = null;
+            for (TabItem item : items) {
+                KitchenStation target = preferences.getOrDefault(item.getProductId(), List.of()).stream()
+                        .map(active::get).filter(java.util.Objects::nonNull).findFirst().orElse(null);
+                if (target == null) {
+                    fallback = fallback == null ? stations.defaultStation() : fallback;
+                    target = fallback;
+                }
+                byStation.computeIfAbsent(target.getId(), key -> new ArrayList<>()).add(item);
+            }
+        }
+        UUID tenantId = TenantContext.requireTenantId();
+        byStation.forEach((station, stationItems) -> {
+            KitchenTicket ticket = new KitchenTicket(tenantId, tab.getStoreId(), station, tab.getId(),
+                    DocumentNumbers.next("K", clock));
+            for (TabItem item : stationItems) {
+                ticket.addItem(item.getId(), item.getDisplayName(), item.getQuantity(), item.getNotes(),
+                        addonSummary(item), sentAt);
+            }
+            tickets.saveAndFlush(ticket);
+        });
         publishKitchen(tab.getStoreId());
     }
 

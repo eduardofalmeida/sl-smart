@@ -46,12 +46,7 @@ public class PosService {
     @Transactional
     public PosContextResponse context() {
         AppUser user = operators.currentUser();
-        List<PosContextResponse.Category> cats = categories
-                .findAllByTenantId(TenantContext.requireTenantId(), Sort.by("sortOrder", "name")).stream()
-                .filter(Category::isActive)
-                .map(category -> new PosContextResponse.Category(category.getId(), category.getName(),
-                        category.getParentId()))
-                .toList();
+        List<PosContextResponse.Category> cats = categories();
         List<UUID> favoriteIds = favorites.findByUserIdOrderBySortOrderAsc(user.getId()).stream()
                 .map(PosFavorite::getVariantId).toList();
         return new PosContextResponse(
@@ -61,10 +56,21 @@ public class PosService {
                 cats, favoriteIds);
     }
 
+    /** Categorias ativas da empresa, na ordem do cadastro, para filtrar PDV, comanda e quiosque. */
+    @Transactional(readOnly = true)
+    public List<PosContextResponse.Category> categories() {
+        return categories.findAllByTenantId(TenantContext.requireTenantId(), Sort.by("sortOrder", "name")).stream()
+                .filter(Category::isActive)
+                .map(category -> new PosContextResponse.Category(category.getId(), category.getName(),
+                        category.getParentId()))
+                .toList();
+    }
+
     @Transactional(readOnly = true)
     public PosItemResponse item(UUID variantId) {
         CatalogPosQuery.PricedLine priced = catalog.requireSellable(variantId);
-        return new PosItemResponse(priced.item(), catalog.addonGroupsOf(priced.variant().getProduct()));
+        return new PosItemResponse(priced.item(), catalog.addonGroupsOf(priced.variant().getProduct()),
+                catalog.ingredientNames(priced.variant()));
     }
 
     @Transactional

@@ -114,8 +114,9 @@ public class FinanceQueryService {
         BigDecimal commissionsSettled = zero(commissions.settledBetween(tenantId, storeId, period.from(), period.to()));
         BigDecimal expenses = zero(payables.settledBetween(tenantId, storeId, period.from(), period.to(),
                 CategoryKind.EXPENSE)).add(commissionsSettled);
+        BigDecimal serviceFees = zero(sales.completedServiceFees(tenantId, storeId, period.from(), period.to()));
         return new DreResponse(period.from(), period.to(), revenue, cogs, expenses,
-                revenue.subtract(cogs).subtract(expenses), commissionsSettled);
+                revenue.subtract(cogs).subtract(expenses), commissionsSettled, serviceFees);
     }
 
     private Flow flow(Period period, UUID storeId) {

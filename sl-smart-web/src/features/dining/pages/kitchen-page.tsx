@@ -13,7 +13,10 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { SegmentedControl } from '@/components/ui/segmented-control'
 import { enableOperationalAlerts, useOperationalAlerts } from '@/features/experience/hooks/use-operational-alerts'
 import { useMediaQuery } from '@/lib/use-media-query'
+import { useAuthorization } from '@/features/auth/hooks/use-current-user'
+import { PERMISSIONS } from '@/features/auth/types'
 import { diningKeys, kitchenApi, type KitchenTicket } from '../api/dining-api'
+import { useStationFilter } from '../hooks/use-station-filter'
 
 const COLUMNS = ['NEW', 'PREPARING', 'READY'] as const
 const NEXT = { NEW: 'PREPARING', PREPARING: 'READY', READY: 'DELIVERED' } as const
@@ -22,10 +25,10 @@ const ACTION = { NEW: 'kitchen.start', PREPARING: 'kitchen.ready', READY: 'kitch
 export function KitchenPage() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const [stationId, setStationId] = React.useState<string>()
+  const { stationId, setStationId, stations } = useStationFilter()
+  const { can } = useAuthorization()
   const [status, setStatus] = React.useState<(typeof COLUMNS)[number]>('NEW')
   const board = useMediaQuery('(min-width: 1024px)')
-  const stations = useQuery({ queryKey: diningKeys.stations, queryFn: kitchenApi.listStations })
   const tickets = useQuery({
     queryKey: diningKeys.tickets(stationId),
     queryFn: () => kitchenApi.listTickets(stationId),
@@ -55,13 +58,18 @@ export function KitchenPage() {
               onChange={(event) => setStationId(event.target.value || undefined)}
             >
               <option value="">{t('kitchen.allStations')}</option>
-              {(stations.data ?? []).filter((station) => station.active).map((station) => (
+              {stations.map((station) => (
                 <option key={station.id} value={station.id}>{station.name}</option>
               ))}
             </NativeSelect>
             <Button variant="outline" size="sm" asChild>
               <Link to="/tv">{t('nav.tv')}</Link>
             </Button>
+            {can(PERMISSIONS.settingsManage) ? (
+              <Button variant="outline" size="sm" asChild>
+                <Link to="/cozinha/estacoes">{t('kitchen.manageStations')}</Link>
+              </Button>
+            ) : null}
             <Button variant="outline" size="sm" onClick={() => void enableOperationalAlerts()}>
               {t('experience.enableAlerts')}
             </Button>

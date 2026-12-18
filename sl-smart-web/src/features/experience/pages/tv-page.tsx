@@ -5,7 +5,9 @@ import { Link } from 'react-router-dom'
 import { QueryError } from '@/components/feedback/query-error'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { NativeSelect } from '@/components/ui/native-select'
 import { diningKeys, kitchenApi } from '@/features/dining/api/dining-api'
+import { useStationFilter } from '@/features/dining/hooks/use-station-filter'
 import { enableOperationalAlerts, useOperationalAlerts } from '../hooks/use-operational-alerts'
 
 const COLUMNS = ['NEW', 'PREPARING', 'READY'] as const
@@ -13,21 +15,33 @@ const COLUMNS = ['NEW', 'PREPARING', 'READY'] as const
 export function TvPage() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
+  const { stationId, setStationId, stations } = useStationFilter()
   const tickets = useQuery({
-    queryKey: diningKeys.tickets(),
-    queryFn: () => kitchenApi.listTickets(),
+    queryKey: diningKeys.tickets(stationId),
+    queryFn: () => kitchenApi.listTickets(stationId),
     refetchInterval: 5000,
   })
   const refresh = React.useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: diningKeys.tickets() })
-  }, [queryClient])
+    void queryClient.invalidateQueries({ queryKey: diningKeys.tickets(stationId) })
+  }, [queryClient, stationId])
   useOperationalAlerts('kitchen', refresh, t('experience.tvAlert'))
 
   return (
     <div className="dark flex min-h-dvh flex-col gap-4 bg-background p-6 text-foreground">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-3xl font-semibold tracking-tight">{t('experience.tvTitle')}</h1>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <NativeSelect
+            aria-label={t('kitchen.allStations')}
+            className="w-48"
+            value={stationId ?? ''}
+            onChange={(event) => setStationId(event.target.value || undefined)}
+          >
+            <option value="">{t('kitchen.allStations')}</option>
+            {stations.map((station) => (
+              <option key={station.id} value={station.id}>{station.name}</option>
+            ))}
+          </NativeSelect>
           <Button variant="outline" onClick={() => void enableOperationalAlerts()}>{t('experience.enableAlerts')}</Button>
           <Button asChild variant="secondary"><Link to="/cozinha">{t('experience.backKitchen')}</Link></Button>
         </div>

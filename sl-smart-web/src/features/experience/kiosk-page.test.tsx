@@ -34,12 +34,13 @@ describe('quiosque', () => {
       paymentMethods: [
         { id: 'pm-cash', name: 'Dinheiro', kind: 'CASH', opensDrawer: true, requiresConfirmation: false, active: true, sortOrder: 0, version: 0 },
       ],
-      categories: [],
+      categories: [{ id: 'cat-drinks', name: 'Bebidas', parentId: null }],
       favoriteVariantIds: [],
     })
     api.onGet('/catalog/store-items').reply(200, page([
       { variantId: 'v-1', productId: 'p-1', productName: 'Pilsen', displayName: 'Pilsen 600ml', barcodes: [], type: 'STANDARD', unit: 'UN', ageRestricted: false, sendToKitchen: false, price: '8.90' },
     ]))
+    api.onGet('/pos/items/v-1').reply(200, { item: { variantId: 'v-1' }, addonGroups: [] })
     api.onPost('/sales').reply(201, { id: 'sale-1', number: 'V-9', status: 'COMPLETED' })
   })
 
@@ -52,5 +53,34 @@ describe('quiosque', () => {
     await ui.click(await screen.findByRole('button', { name: /Pilsen 600ml/ }))
     await ui.click(screen.getByRole('button', { name: 'Pagar agora' }))
     await waitFor(() => expect(api.history.post.some((item) => item.url === '/sales')).toBe(true))
+    const body = JSON.parse(api.history.post.find((item) => item.url === '/sales')?.data as string)
+    expect(body.items).toEqual([{ variantId: 'v-1', quantity: '1', addonIds: [] }])
+  })
+
+  it('pede complementos, cobra o adicional e filtra por categoria', async () => {
+    api.onGet('/catalog/store-items').reply(200, page([
+      { variantId: 'v-2', productId: 'p-2', productName: 'Caipirinha', displayName: 'Caipirinha', barcodes: [], type: 'STANDARD', unit: 'UN', ageRestricted: false, sendToKitchen: true, price: '20.00' },
+    ]))
+    api.onGet('/pos/items/v-2').reply(200, {
+      item: { variantId: 'v-2' },
+      addonGroups: [{
+        id: 'g-1', name: 'Fruta', minSelect: 0, maxSelect: 2,
+        options: [{ id: 'a-kiwi', name: 'Kiwi', price: '4.00', active: true }],
+      }],
+    })
+    renderRoutes(buildRoutes({ includeDev: false }), '/quiosque')
+    const ui = userEvent.setup()
+    await ui.click(await screen.findByRole('tab', { name: 'Bebidas' }))
+    await waitFor(() => expect(api.history.get.some((req) => req.url === '/catalog/store-items' && req.params?.categoryId === 'cat-drinks')).toBe(true))
+    await ui.click(await screen.findByRole('button', { name: /Caipirinha/ }))
+    await screen.findByRole('dialog', { name: 'Caipirinha' })
+    await ui.click(screen.getByRole('checkbox', { name: /Kiwi/ }))
+    await ui.click(screen.getByRole('button', { name: 'Adicionar ao carrinho' }))
+    expect(await screen.findAllByText(/24,00/)).not.toHaveLength(0)
+    await ui.click(screen.getByRole('button', { name: 'Pagar agora' }))
+    await waitFor(() => expect(api.history.post.some((item) => item.url === '/sales')).toBe(true))
+    const body = JSON.parse(api.history.post.find((item) => item.url === '/sales')?.data as string)
+    expect(body.items).toEqual([{ variantId: 'v-2', quantity: '1', addonIds: ['a-kiwi'] }])
+    expect(body.payments[0].amount).toBe('24.00')
   })
 })

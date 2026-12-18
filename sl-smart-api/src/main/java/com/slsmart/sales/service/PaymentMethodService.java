@@ -132,7 +132,7 @@ public class PaymentMethodService {
         return toResponse(repository.saveAndFlush(method));
     }
 
-    PaymentMethod requireActive(UUID id) {
+    public PaymentMethod requireActive(UUID id) {
         PaymentMethod method = load(id);
         if (!method.isActive()) {
             throw new BusinessRuleException("A forma de pagamento está desativada.");

@@ -7,7 +7,6 @@ import static org.mockito.Mockito.when;
 
 import com.slsmart.catalog.service.StorePricingService;
 import com.slsmart.dining.repository.DiningTableRepository;
-import com.slsmart.dining.repository.TabRepository;
 import com.slsmart.shared.exception.ResourceNotFoundException;
 import com.slsmart.shared.web.PageResponse;
 import com.slsmart.tenant.repository.StoreRepository;
@@ -26,7 +25,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class PublicTableServiceTest {
 
     @Mock private DiningTableRepository tables;
-    @Mock private TabRepository tabs;
     @Mock private StoreRepository stores;
     @Mock private StorePricingService pricing;
     @Mock private TabService tabService;
@@ -35,7 +33,7 @@ class PublicTableServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new PublicTableService(tables, tabs, stores, pricing, tabService, idempotency,
+        service = new PublicTableService(tables, stores, pricing, tabService, idempotency,
                 Clock.fixed(Instant.parse("2026-10-30T18:00:00Z"), ZoneOffset.UTC));
     }
 
@@ -54,7 +52,6 @@ class PublicTableServiceTest {
         org.springframework.test.util.ReflectionTestUtils.setField(store, "id", table.getStoreId());
         when(tables.findByQrToken(table.getQrToken())).thenReturn(Optional.of(table));
         when(stores.findById(table.getStoreId())).thenReturn(Optional.of(store));
-        when(tabs.findByDiningTableIdAndStatusIn(any(), any())).thenReturn(Optional.empty());
         when(pricing.items(any(), any(), any(), any())).thenReturn(new PageResponse<>(List.of(), 0, 20, 0, 0));
         var view = service.get(table.getQrToken());
         assertThat(view.tableName()).isEqualTo("Mesa 1");

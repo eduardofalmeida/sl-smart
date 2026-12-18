@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ColumnDef } from '@tanstack/react-table'
-import { Plus } from 'lucide-react'
+import { Plus, Settings2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { PAGE_SIZE_OPTIONS } from '@/components/data-table/constants'
@@ -36,6 +36,7 @@ import { CountSheet } from '../components/count-sheet'
 import { LinesDialog } from '../components/lines-dialog'
 import { MovementSheet } from '../components/movement-sheet'
 import { OperationStatus } from '../components/operation-status'
+import { StockSettingsDialog } from '../components/stock-settings-dialog'
 import { TransferSheet } from '../components/transfer-sheet'
 
 const TABS = ['balances', 'movements', 'transfers', 'counts'] as const
@@ -58,6 +59,8 @@ export function StockPage() {
   const { t } = useTranslation()
   const { can } = useAuthorization()
   const canAdjust = can(PERMISSIONS.inventoryAdjust)
+  const canConfigure = can(PERMISSIONS.settingsManage)
+  const [settingsOpen, setSettingsOpen] = React.useState(false)
   const [tab, setTab] = React.useState<Tab>('balances')
   const [movementFocus, setMovementFocus] = React.useState<{ variantId: string; label: string } | null>(null)
   const [movementOpen, setMovementOpen] = React.useState(false)
@@ -87,7 +90,22 @@ export function StockPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title={t('inventory.title')} description={t('inventory.description')} actions={actions} />
+      <PageHeader
+        title={t('inventory.title')}
+        description={t('inventory.description')}
+        actions={
+          <div className="flex flex-wrap gap-2">
+            {canConfigure ? (
+              <Button variant="outline" onClick={() => setSettingsOpen(true)}>
+                <Settings2 aria-hidden="true" />
+                {t('inventory.settings.open')}
+              </Button>
+            ) : null}
+            {actions}
+          </div>
+        }
+      />
+      <StockSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
       <SegmentedControl
         label={t('inventory.tabsLabel')}
         value={tab}

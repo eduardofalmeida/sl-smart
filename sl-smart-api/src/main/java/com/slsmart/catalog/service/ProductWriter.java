@@ -2,10 +2,13 @@ package com.slsmart.catalog.service;
 
 import com.slsmart.catalog.domain.AddonGroup;
 import com.slsmart.catalog.domain.Category;
+import com.slsmart.catalog.domain.MeasureUnit;
 import com.slsmart.catalog.domain.Product;
 import com.slsmart.catalog.domain.ProductDetails;
 import com.slsmart.catalog.domain.ProductType;
 import com.slsmart.catalog.domain.ProductVariant;
+import com.slsmart.catalog.domain.RecipeLine;
+import com.slsmart.catalog.domain.UnitConversion;
 import com.slsmart.catalog.dto.ProductRequest;
 import com.slsmart.catalog.repository.ProductRepository;
 import com.slsmart.catalog.repository.ProductVariantRepository;
@@ -104,7 +107,8 @@ public class ProductWriter {
 
     private record VariantPlan(ProductVariant existing, String name, String code, BigDecimal salePrice,
                                BigDecimal costPrice, boolean active, List<String> barcodes,
-                               LinkedHashMap<UUID, BigDecimal> recipe) {
+                               LinkedHashMap<UUID, RecipeLine> recipe, MeasureUnit purchaseUnit,
+                               BigDecimal purchaseFactor) {
     }
 
     private record Plan(ProductDetails details, List<String> tags, List<VariantPlan> variants,
@@ -149,7 +153,8 @@ public class ProductWriter {
         ProductDetails details = new ProductDetails(category.getId(), name, Normalizers.text(request.description()),
                 request.unit(), sellable, trackStock, request.minStock(), Boolean.TRUE.equals(request.ageRestricted()),
                 Boolean.TRUE.equals(request.sendToKitchen()), digits(request.ncm()), digits(request.cest()),
-                digits(request.cfop()));
+                digits(request.cfop()), CatalogValues.stationCode(request.kitchenStationCode()),
+                Boolean.TRUE.equals(request.serviceFeeExempt()));
 
         List<VariantPlan> variants = planVariants(tenantId, request, combo, existing, errors);
         List<ProductVariant> removed = removedVariants(existing, request);
@@ -219,9 +224,13 @@ public class ProductWriter {
             }
             boolean active = !Boolean.FALSE.equals(variant.active());
             anyActive |= active;
-            LinkedHashMap<UUID, BigDecimal> recipe = planRecipe(tenantId, variant, combo, productId, current, path, errors);
+            LinkedHashMap<UUID, RecipeLine> recipe = planRecipe(tenantId, variant, combo, productId, current, path, errors);
+            if ((variant.purchaseUnit() == null) != (variant.purchaseFactor() == null)) {
+                errors.add(new ErrorDetail(path + ".purchaseFactor",
+                        "Informe a unidade de compra e quantas unidades vêm nela.", "Packaging"));
+            }
             plans.add(new VariantPlan(current, variantName, code, variant.salePrice(), variant.costPrice(), active,
-                    variantBarcodes, recipe));
+                    variantBarcodes, recipe, variant.purchaseUnit(), variant.purchaseFactor()));
         }
         if (!anyActive) {
             errors.add(new ErrorDetail("variants", "Mantenha ao menos uma variação ativa.", "Active"));
@@ -235,10 +244,10 @@ public class ProductWriter {
         return plans;
     }
 
-    private LinkedHashMap<UUID, BigDecimal> planRecipe(UUID tenantId, ProductRequest.Variant variant, boolean combo,
+    private LinkedHashMap<UUID, RecipeLine> planRecipe(UUID tenantId, ProductRequest.Variant variant, boolean combo,
                                                        UUID productId, ProductVariant current, String path,
                                                        List<ErrorDetail> errors) {
-        LinkedHashMap<UUID, BigDecimal> recipe = new LinkedHashMap<>();
+        LinkedHashMap<UUID, RecipeLine> recipe = new LinkedHashMap<>();
         List<ProductRequest.RecipeItem> items = variant.recipe() == null ? List.of() : variant.recipe();
         if (items.isEmpty()) {
             return recipe;
@@ -264,8 +273,20 @@ public class ProductWriter {
                         + " tem ficha técnica própria; receitas aninhadas não são permitidas.", "Nested"));
             } else if (!ref.usable() && !alreadyInRecipe(current, ref.variantId())) {
                 errors.add(new ErrorDetail(itemPath, "O ingrediente " + ref.displayName() + " está inativo.", "Inactive"));
-            } else if (recipe.putIfAbsent(ref.variantId(), item.quantity()) != null) {
+            } else if (recipe.containsKey(ref.variantId())) {
                 errors.add(new ErrorDetail(itemPath, "Ingrediente repetido.", "Unique"));
+            } else {
+                RecipeLine line = recipeLine(item, ref.unit());
+                if (line == null) {
+                    errors.add(new ErrorDetail(path + ".recipe[" + r + "].unit", "Não é possível converter "
+                            + item.unit() + " para " + ref.unit() + " (unidade de " + ref.displayName() + ").",
+                            "Unit"));
+                } else if (line.quantity().signum() <= 0) {
+                    errors.add(new ErrorDetail(path + ".recipe[" + r + "].quantity",
+                            "Quantidade pequena demais depois da conversão.", "Unit"));
+                } else {
+                    recipe.put(ref.variantId(), line);
+                }
             }
         }
         if (current != null && !recipe.isEmpty()) {
@@ -398,6 +419,7 @@ public class ProductWriter {
                     plannedVariant.costPrice(), plannedVariant.active(), order++);
             variant.replaceBarcodes(plannedVariant.barcodes());
             variant.replaceRecipe(plannedVariant.recipe());
+            variant.configurePurchase(plannedVariant.purchaseUnit(), plannedVariant.purchaseFactor());
         }
         product.getVariants().sort((a, b) -> Integer.compare(a.getSortOrder(), b.getSortOrder()));
         product.replaceComboItems(plan.comboItems());
@@ -412,6 +434,16 @@ public class ProductWriter {
         }
         return variantRepository.findRefs(tenantId, new HashSet<>(ids)).stream()
                 .collect(Collectors.toMap(VariantRef::variantId, Function.identity()));
+    }
+
+    /** Converte a quantidade digitada para a unidade do insumo (D-126); nulo quando não há conversão. */
+    static RecipeLine recipeLine(ProductRequest.RecipeItem item, MeasureUnit ingredientUnit) {
+        if (item.unit() == null || item.unit() == ingredientUnit || ingredientUnit == null) {
+            return RecipeLine.of(item.quantity());
+        }
+        return UnitConversion.convert(item.quantity(), item.unit(), ingredientUnit)
+                .map(converted -> new RecipeLine(converted, item.unit(), item.quantity()))
+                .orElse(null);
     }
 
     private static boolean alreadyInRecipe(ProductVariant current, UUID ingredientId) {

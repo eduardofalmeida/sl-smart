@@ -255,6 +255,16 @@ public class DeliveryOrder extends AuditableEntity {
         touch();
     }
 
+    /** Volta uma etapa sem mexer em motivo de recusa, venda ou estoque; ao sair do despacho, solta o entregador. */
+    public void stepBack(DeliveryStatus previous) {
+        if (status == DeliveryStatus.DISPATCHED) {
+            this.dispatchedAt = null;
+            this.courierId = null;
+        }
+        this.status = previous;
+        touch();
+    }
+
     public void assignCourier(UUID courierId) {
         this.courierId = courierId;
         touch();

@@ -88,7 +88,7 @@ final class InventoryResponses {
                 order.getItems().stream()
                         .map(item -> new PurchaseOrderResponse.Item(item.getId(), item.getVariantId(),
                                 variantName.apply(item.getVariantId()), item.getQuantity(), item.getUnitCost(),
-                                item.getReceivedQuantity()))
+                                item.getReceivedQuantity(), item.getPurchaseUnit(), item.getPurchaseFactor()))
                         .toList(),
                 order.getCreatedAt(), order.getUpdatedAt(), order.getVersion());
     }

@@ -119,6 +119,33 @@ describe('tela de produtos', () => {
     })
   })
 
+  it('envia à cozinha com estação própria do KDS', async () => {
+    api.onGet('/catalog/products').reply(200, page([]))
+    api.onPost('/catalog/products').reply(201, product())
+    api.onGet('/kitchen/stations').reply(200, [
+      { id: 'st-1', name: 'Cozinha', code: 'KITCHEN', alertAfterMinutes: 15, sortOrder: 0, active: true, version: 0 },
+      { id: 'st-2', name: 'Bar', code: 'BAR', alertAfterMinutes: 8, sortOrder: 3, active: true, version: 0 },
+    ])
+    renderRoutes(buildRoutes({ includeDev: false }), '/catalogo/produtos')
+    const ui = userEvent.setup()
+    await ui.click(await screen.findByRole('button', { name: 'Novo produto' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Novo produto' })
+    await ui.type(within(sheet).getByLabelText('Nome'), 'Caipirinha')
+    await ui.click(within(sheet).getByRole('combobox', { name: 'Categoria' }))
+    await ui.click(await screen.findByRole('option', { name: 'Destilados' }))
+    await ui.type(within(sheet).getByLabelText('Preço'), '22.00')
+    expect(within(sheet).queryByRole('combobox', { name: 'Estação do KDS' })).not.toBeInTheDocument()
+    await ui.click(within(sheet).getByLabelText('Enviar à cozinha'))
+    const station = within(sheet).getByRole('combobox', { name: 'Estação do KDS' })
+    expect(station).toHaveTextContent('Usar a estação da categoria')
+    await ui.click(station)
+    await ui.click(await screen.findByRole('option', { name: 'Bar' }))
+    await ui.click(within(sheet).getByRole('button', { name: 'Salvar' }))
+    await waitFor(() => expect(api.history.post?.some((req) => req.url === '/catalog/products')).toBe(true))
+    const body = JSON.parse(api.history.post?.find((req) => req.url === '/catalog/products')?.data as string)
+    expect(body).toMatchObject({ sendToKitchen: true, kitchenStationCode: 'BAR', serviceFeeExempt: false })
+  })
+
   it('grava a quantidade em estoque no cadastro do produto', async () => {
     api.onGet('/catalog/products').reply(200, page([]))
     api.onPost('/catalog/products').reply(201, product())

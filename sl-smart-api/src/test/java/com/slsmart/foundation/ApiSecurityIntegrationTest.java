@@ -7,10 +7,12 @@ import com.nimbusds.jose.proc.SecurityContext;
 import com.slsmart.shared.config.SlSmartProperties;
 import com.slsmart.shared.security.TokenClaims;
 import com.slsmart.support.IntegrationTest;
+import com.slsmart.support.TestApi;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import javax.crypto.spec.SecretKeySpec;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,6 +42,9 @@ class ApiSecurityIntegrationTest {
     @Autowired
     private SlSmartProperties properties;
 
+    @Autowired
+    private TestApi api;
+
     @Test
     @SuppressWarnings("rawtypes")
     void publicStatusEndpointIsReachableWithoutAuthentication() {
@@ -63,7 +68,7 @@ class ApiSecurityIntegrationTest {
     @Test
     void validTokenIsAcceptedAndUnknownRouteReturnsProblemDetail404() {
         ResponseEntity<Map<String, Object>> response =
-                exchange("/api/v1/recurso-inexistente", validToken(Instant.now().plusSeconds(300)), Map.of());
+                exchange("/api/v1/recurso-inexistente", activeUserToken(), Map.of());
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
         assertProblem(response.getBody(), "RESOURCE_NOT_FOUND", 404, "/api/v1/recurso-inexistente");
@@ -71,10 +76,19 @@ class ApiSecurityIntegrationTest {
 
     @Test
     void validTokenGrantsAccessToProtectedActuatorEndpoint() {
-        ResponseEntity<Map<String, Object>> response =
-                exchange("/actuator/metrics", validToken(Instant.now().plusSeconds(300)), Map.of());
+        ResponseEntity<Map<String, Object>> response = exchange("/actuator/metrics", activeUserToken(), Map.of());
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
+
+    /** D-112: a sessão é revalidada no banco; assinatura válida não basta para um usuário que não existe. */
+    @Test
+    void signedTokenOfUnknownUserIsRejected() {
+        ResponseEntity<Map<String, Object>> response =
+                exchange("/api/v1/recurso-inexistente", validToken(Instant.now().plusSeconds(300)), Map.of());
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertProblem(response.getBody(), "SESSION_EXPIRED", 401, "/api/v1/recurso-inexistente");
     }
 
     @Test
@@ -172,6 +186,10 @@ class ApiSecurityIntegrationTest {
         assertThat(response.getHeaders().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
         assertThat(response.getHeaders().getFirst("X-Frame-Options")).isEqualTo("DENY");
         assertThat(response.getHeaders().getFirst("Referrer-Policy")).isEqualTo("no-referrer");
+    }
+
+    private String activeUserToken() {
+        return api.onboard("Seguranca " + UUID.randomUUID().toString().substring(0, 6)).ownerToken();
     }
 
     private String validToken(Instant expiresAt) {

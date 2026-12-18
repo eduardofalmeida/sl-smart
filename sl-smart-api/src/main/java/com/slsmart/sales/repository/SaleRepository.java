@@ -43,6 +43,40 @@ public interface SaleRepository extends JpaRepository<Sale, UUID> {
     BigDecimal completedTotal(@Param("tenantId") UUID tenantId, @Param("storeId") UUID storeId,
                               @Param("from") Instant from, @Param("to") Instant to);
 
+    /** Taxa de serviço das vendas concluídas no período (D-124). */
+    @Query("""
+            select coalesce(sum(s.serviceFeeAmount), 0) from Sale s
+            where s.tenantId = :tenantId
+              and s.status = com.slsmart.sales.domain.SaleStatus.COMPLETED
+              and s.createdAt >= :from and s.createdAt < :to
+              and (:storeId is null and function('app_store_allowed', s.storeId) = true or s.storeId = :storeId)
+            """)
+    BigDecimal completedServiceFees(@Param("tenantId") UUID tenantId, @Param("storeId") UUID storeId,
+                                    @Param("from") Instant from, @Param("to") Instant to);
+
+    /** Taxa de serviço das vendas concluídas da sessão de caixa (D-124). */
+    @Query("""
+            select coalesce(sum(s.serviceFeeAmount), 0) from Sale s
+            where s.sessionId = :sessionId and s.status = com.slsmart.sales.domain.SaleStatus.COMPLETED
+            """)
+    BigDecimal serviceFeesInSession(@Param("sessionId") UUID sessionId);
+
+    /** Por garçom: [waiterId, vendas, base (total sem a taxa), taxa], maior taxa primeiro (D-124). */
+    @Query("""
+            select s.waiterId, count(s), coalesce(sum(s.total - s.serviceFeeAmount), 0),
+                   coalesce(sum(s.serviceFeeAmount), 0)
+            from Sale s
+            where s.tenantId = :tenantId
+              and s.status = com.slsmart.sales.domain.SaleStatus.COMPLETED
+              and s.serviceFeeAmount > 0
+              and s.createdAt >= :from and s.createdAt < :to
+              and (:storeId is null and function('app_store_allowed', s.storeId) = true or s.storeId = :storeId)
+            group by s.waiterId
+            order by coalesce(sum(s.serviceFeeAmount), 0) desc
+            """)
+    List<Object[]> serviceFeesByWaiter(@Param("tenantId") UUID tenantId, @Param("storeId") UUID storeId,
+                                       @Param("from") Instant from, @Param("to") Instant to);
+
     @Query("""
             select count(s) from Sale s
             where s.tenantId = :tenantId

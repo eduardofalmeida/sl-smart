@@ -81,4 +81,20 @@ describe('tela de estoque', () => {
       quantity: '4',
     })
   })
+
+  it('altera a regra de venda com insumo insuficiente', async () => {
+    api.onGet('/stock/settings').reply(200, { shortagePolicy: 'WARN' })
+    api.onPut('/stock/settings').reply(200, { shortagePolicy: 'BLOCK' })
+    renderRoutes(buildRoutes({ includeDev: false }), '/estoque')
+    const ui = userEvent.setup()
+
+    await ui.click(await screen.findByRole('button', { name: 'Regras de estoque' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Regras de estoque' })
+    expect(await within(dialog).findByRole('radio', { name: /Avisar e vender/ })).toBeChecked()
+    await ui.click(within(dialog).getByRole('radio', { name: /Bloquear a venda/ }))
+    await ui.click(within(dialog).getByRole('button', { name: 'Salvar' }))
+
+    await waitFor(() => expect(api.history.put).toHaveLength(1))
+    expect(JSON.parse(api.history.put?.[0]?.data as string)).toEqual({ shortagePolicy: 'BLOCK' })
+  })
 })

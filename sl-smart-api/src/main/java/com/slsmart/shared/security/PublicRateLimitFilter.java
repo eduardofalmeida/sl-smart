@@ -11,6 +11,8 @@ import java.io.IOException;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.stereotype.Component;
@@ -18,24 +20,44 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
  * Rate limit in-memory por IP nas superfícies públicas (checkout, CEP, cardápio)
- * e no login — complementa o limit_req do Nginx.
+ * e no login — complementa o limit_req do Nginx. Limites em {@code slsmart.security.rate-limit}.
  */
 @Component
 public class PublicRateLimitFilter extends OncePerRequestFilter {
 
-    private static final int PUBLIC_LIMIT = 120;
-    private static final int AUTH_LIMIT = 20;
-    private static final int PHONE_LIMIT = 10;
     private static final int MAX_WINDOWS = 2000;
     private static final long WINDOW_MS = 60_000L;
 
     private final ProblemDetailFactory problems;
     private final ObjectMapper objectMapper;
+    private final Limits limits;
     private final ConcurrentHashMap<String, Window> windows = new ConcurrentHashMap<>();
 
-    public PublicRateLimitFilter(ProblemDetailFactory problems, ObjectMapper objectMapper) {
+    /**
+     * Lê os limites com {@code @Value}, e não por {@code SlSmartProperties}: o filtro é criado com o servidor web,
+     * antes das propriedades dinâmicas dos testes, e depender do bean de propriedades o fixaria cedo demais.
+     */
+    @Autowired
+    public PublicRateLimitFilter(ProblemDetailFactory problems, ObjectMapper objectMapper,
+                                 @Value("${slsmart.security.rate-limit.public-per-minute:120}") int publicPerMinute,
+                                 @Value("${slsmart.security.rate-limit.auth-per-minute:20}") int authPerMinute,
+                                 @Value("${slsmart.security.rate-limit.phone-per-minute:10}") int phonePerMinute) {
+        this(problems, objectMapper, new Limits(publicPerMinute, authPerMinute, phonePerMinute));
+    }
+
+    PublicRateLimitFilter(ProblemDetailFactory problems, ObjectMapper objectMapper, Limits limits) {
         this.problems = problems;
         this.objectMapper = objectMapper;
+        this.limits = limits;
+    }
+
+    /** Limites por minuto, em janela fixa: rotas públicas por grupo, login/troca de senha e telefone. */
+    record Limits(int publicPerMinute, int authPerMinute, int phonePerMinute) {
+        Limits {
+            if (publicPerMinute < 1 || authPerMinute < 1 || phonePerMinute < 1) {
+                throw new IllegalArgumentException("Os limites de slsmart.security.rate-limit devem ser maiores que zero.");
+            }
+        }
     }
 
     @Override
@@ -50,7 +72,7 @@ public class PublicRateLimitFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         String path = request.getRequestURI();
-        int limit = path != null && path.startsWith("/api/v1/auth/") ? AUTH_LIMIT : PUBLIC_LIMIT;
+        int limit = path != null && path.startsWith("/api/v1/auth/") ? limits.authPerMinute() : limits.publicPerMinute();
         String ip = clientIp(request);
         long now = System.currentTimeMillis();
         evict(now);
@@ -61,7 +83,7 @@ public class PublicRateLimitFilter extends OncePerRequestFilter {
         String phone = request.getParameter("phone");
         if (phone != null && path != null && (path.contains("/orders") || path.contains("/loyalty"))) {
             String digits = phone.replaceAll("\\D", "");
-            if (digits.length() >= 8 && !allow("phone|" + digits, PHONE_LIMIT, now)) {
+            if (digits.length() >= 8 && !allow("phone|" + digits, limits.phonePerMinute(), now)) {
                 reject(request, response);
                 return;
             }

@@ -1,6 +1,7 @@
 package com.slsmart.whatsapp.service;
 
 import com.slsmart.shared.exception.BusinessRuleException;
+import com.slsmart.shared.tenant.AfterCommitScope;
 import com.slsmart.shared.tenant.CrossTenantGuard;
 import com.slsmart.shared.tenant.StoreContext;
 import com.slsmart.shared.tenant.TenantContext;
@@ -44,14 +45,9 @@ public class NotificationService {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onNotify(DeliveryNotifyEvent event) {
         try {
-            TenantContext.callInTenant(event.tenantId(), () -> {
-                StoreContext.set(event.storeId());
-                try {
-                    dispatch.enqueueAndSend(event);
-                    return null;
-                } finally {
-                    StoreContext.clear();
-                }
+            AfterCommitScope.call(event.tenantId(), event.storeId(), () -> {
+                dispatch.enqueueAndSend(event);
+                return null;
             });
         } catch (RuntimeException ex) {
             log.warn("WhatsApp não enviou (pedido segue): {}", ex.getMessage());

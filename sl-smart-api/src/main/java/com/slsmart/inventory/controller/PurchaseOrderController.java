@@ -5,8 +5,11 @@ import com.slsmart.inventory.dto.PurchaseOrderRequest;
 import com.slsmart.inventory.dto.PurchaseOrderResponse;
 import com.slsmart.inventory.dto.PurchaseXmlPreviewResponse;
 import com.slsmart.inventory.dto.ReceivePurchaseRequest;
+import com.slsmart.inventory.dto.ReplenishmentDraftRequest;
+import com.slsmart.inventory.dto.ReplenishmentDraftResponse;
 import com.slsmart.inventory.service.PurchaseOrderService;
 import com.slsmart.inventory.service.PurchaseXmlImportService;
+import com.slsmart.inventory.service.ReplenishmentDraftService;
 import com.slsmart.shared.web.PageResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -15,6 +18,7 @@ import java.net.URI;
 import java.util.UUID;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -25,6 +29,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -35,10 +40,22 @@ public class PurchaseOrderController {
 
     private final PurchaseOrderService service;
     private final PurchaseXmlImportService xmlImports;
+    private final ReplenishmentDraftService replenishment;
 
-    public PurchaseOrderController(PurchaseOrderService service, PurchaseXmlImportService xmlImports) {
+    public PurchaseOrderController(PurchaseOrderService service, PurchaseXmlImportService xmlImports,
+                                   ReplenishmentDraftService replenishment) {
+        this.replenishment = replenishment;
         this.service = service;
         this.xmlImports = xmlImports;
+    }
+
+    @PostMapping("/replenishment")
+    @PreAuthorize("hasAuthority('INVENTORY_ADJUST')")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Operation(summary = "Gerar rascunhos pela reposição",
+            description = "Um pedido em rascunho por fornecedor preferido, até o estoque-alvo. Não envia ao fornecedor.")
+    public ReplenishmentDraftResponse replenishment(@Valid @RequestBody(required = false) ReplenishmentDraftRequest request) {
+        return replenishment.create(request);
     }
 
     @PostMapping(value = "/import-xml", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

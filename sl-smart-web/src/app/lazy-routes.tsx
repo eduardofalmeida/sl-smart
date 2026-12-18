@@ -163,6 +163,7 @@ export function CashRoute() {
 const FloorPage = lazyPage(() => import('@/features/dining/pages/floor-page').then((m) => m.FloorPage))
 const TabPage = lazyPage(() => import('@/features/dining/pages/tab-page').then((m) => m.TabPage))
 const KitchenPage = lazyPage(() => import('@/features/dining/pages/kitchen-page').then((m) => m.KitchenPage))
+const KitchenStationsPage = lazyPage(() => import('@/features/dining/pages/kitchen-stations-page').then((m) => m.KitchenStationsPage))
 
 export function FloorRoute() {
   return <FloorPage />
@@ -174,6 +175,18 @@ export function TabRoute() {
 
 export function KitchenRoute() {
   return <KitchenPage />
+}
+
+export function KitchenStationsRoute() {
+  return <KitchenStationsPage />
+}
+
+const DailySummaryPage = lazyPage(() =>
+  import('@/features/daily-summary/pages/daily-summary-page').then((m) => m.DailySummaryPage),
+)
+
+export function DailySummaryRoute() {
+  return <DailySummaryPage />
 }
 
 const DeliveryPage = lazyPage(() => import('@/features/delivery/pages/delivery-page').then((m) => m.DeliveryPage))
@@ -242,4 +255,17 @@ export function KioskRoute() {
 
 export function TableQrRoute() {
   return <TableQrPage />
+}
+
+const KioskLinkPage = lazyPage(() => import('@/features/experience/pages/kiosk-link-page').then((m) => m.KioskLinkPage))
+const KioskDevicesPage = lazyPage(() =>
+  import('@/features/experience/pages/kiosk-devices-page').then((m) => m.KioskDevicesPage),
+)
+
+export function KioskLinkRoute() {
+  return <KioskLinkPage />
+}
+
+export function KioskDevicesRoute() {
+  return <KioskDevicesPage />
 }

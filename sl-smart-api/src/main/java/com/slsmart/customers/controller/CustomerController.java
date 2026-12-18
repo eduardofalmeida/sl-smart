@@ -3,10 +3,12 @@ package com.slsmart.customers.controller;
 import com.slsmart.customers.dto.CustomerAddressRequest;
 import com.slsmart.customers.dto.CustomerAddressResponse;
 import com.slsmart.customers.dto.CustomerExportResponse;
+import com.slsmart.customers.dto.CustomerPickerResponse;
 import com.slsmart.customers.dto.CustomerRequest;
 import com.slsmart.customers.dto.CustomerResponse;
 import com.slsmart.customers.dto.LedgerAdjustRequest;
 import com.slsmart.customers.dto.LoyaltyAdjustRequest;
+import com.slsmart.customers.dto.QuickCustomerRequest;
 import com.slsmart.customers.service.CustomerLedgerService;
 import com.slsmart.customers.service.CustomerService;
 import com.slsmart.shared.web.PageResponse;
@@ -69,6 +71,14 @@ public class CustomerController {
     @PreAuthorize("hasAuthority('CUSTOMERS_MANAGE')")
     public ResponseEntity<CustomerResponse> create(@Valid @RequestBody CustomerRequest request) {
         CustomerResponse created = customers.create(request);
+        return ResponseEntity.created(URI.create("/api/v1/customers/" + created.id())).body(created);
+    }
+
+    @PostMapping("/quick")
+    @PreAuthorize("hasAnyAuthority('CUSTOMERS_MANAGE','PDV_ACCESS','TAB_MANAGE')")
+    @Operation(summary = "Cadastro rápido (nome, telefone e CPF opcional) no balcão ou na comanda")
+    public ResponseEntity<CustomerPickerResponse> quickCreate(@Valid @RequestBody QuickCustomerRequest request) {
+        CustomerPickerResponse created = customers.quickCreate(request);
         return ResponseEntity.created(URI.create("/api/v1/customers/" + created.id())).body(created);
     }
 

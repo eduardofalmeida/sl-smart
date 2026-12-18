@@ -48,5 +48,41 @@ describe('tela de categorias', () => {
 
     await waitFor(() => expect(api.history.post).toHaveLength(1))
     expect(JSON.parse(api.history.post?.[0]?.data as string)).toMatchObject({ name: 'Vinhos', sortOrder: 0 })
+    expect(JSON.parse(api.history.post?.[0]?.data as string).kitchenStationCode).toBeUndefined()
+  })
+
+  it('define a estação do KDS da categoria', async () => {
+    api.onGet('/kitchen/stations').reply(200, [
+      { id: 'st-1', name: 'Cozinha', code: 'KITCHEN', alertAfterMinutes: 15, sortOrder: 0, active: true, version: 0 },
+      { id: 'st-2', name: 'Bar', code: 'BAR', alertAfterMinutes: 8, sortOrder: 3, active: true, version: 0 },
+    ])
+    api.onGet('/catalog/categories').reply(200, [category({ kitchenStationCode: 'OLD' })])
+    api.onPut('/catalog/categories/cat-1').reply(200, category({ kitchenStationCode: 'BAR' }))
+    renderRoutes(buildRoutes({ includeDev: false }), '/catalogo/categorias')
+    const ui = userEvent.setup()
+    await ui.click(await screen.findByRole('button', { name: 'Ações para Destilados' }))
+    await ui.click(await screen.findByRole('menuitem', { name: 'Editar' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Editar categoria' })
+    const field = within(sheet).getByRole('combobox', { name: 'Estação do KDS' })
+    expect(field).toHaveTextContent('OLD (não existe nesta loja)')
+    await ui.click(field)
+    await ui.click(await screen.findByRole('option', { name: 'Bar' }))
+    await ui.click(within(sheet).getByRole('button', { name: 'Salvar' }))
+    await waitFor(() => expect(api.history.put).toHaveLength(1))
+    expect(JSON.parse(api.history.put[0]?.data as string)).toMatchObject({ kitchenStationCode: 'BAR', version: 1 })
+  })
+
+  it('marca a categoria como isenta de taxa de serviço', async () => {
+    api.onGet('/catalog/categories').reply(200, [category()])
+    api.onPost('/catalog/categories').reply(201, category({ id: 'cat-9', name: 'Couvert', serviceFeeExempt: true }))
+    renderRoutes(buildRoutes({ includeDev: false }), '/catalogo/categorias')
+    const ui = userEvent.setup()
+    await ui.click(await screen.findByRole('button', { name: 'Nova categoria' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Nova categoria' })
+    await ui.type(within(sheet).getByLabelText('Nome'), 'Couvert')
+    await ui.click(within(sheet).getByLabelText('Isento de taxa de serviço'))
+    await ui.click(within(sheet).getByRole('button', { name: 'Salvar' }))
+    await waitFor(() => expect(api.history.post).toHaveLength(1))
+    expect(JSON.parse(api.history.post[0]?.data as string)).toMatchObject({ name: 'Couvert', serviceFeeExempt: true })
   })
 })

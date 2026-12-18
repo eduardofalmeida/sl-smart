@@ -3,9 +3,12 @@ package com.slsmart.dining.controller;
 import com.slsmart.dining.domain.TabStatus;
 import com.slsmart.dining.dto.CloseTabRequest;
 import com.slsmart.dining.dto.MergeTabRequest;
+import com.slsmart.dining.dto.MoveTabItemsRequest;
 import com.slsmart.dining.dto.OpenTabRequest;
 import com.slsmart.dining.dto.SendToKitchenRequest;
 import com.slsmart.dining.dto.SplitTabRequest;
+import com.slsmart.dining.dto.TabCustomerRequest;
+import com.slsmart.dining.dto.TabServiceFeeRequest;
 import com.slsmart.dining.dto.TabItemRequest;
 import com.slsmart.dining.dto.TabResponse;
 import com.slsmart.dining.dto.TransferTabRequest;
@@ -70,6 +73,18 @@ public class TabController {
         return service.update(id, request);
     }
 
+    @PutMapping("/{id}/customer")
+    @Operation(summary = "Vincula ou desvincula o cliente cadastrado da comanda")
+    public TabResponse linkCustomer(@PathVariable UUID id, @Valid @RequestBody TabCustomerRequest request) {
+        return service.linkCustomer(id, request);
+    }
+
+    @PutMapping("/{id}/service-fee")
+    @Operation(summary = "Remove ou reativa a taxa de serviço da comanda (motivo obrigatório)")
+    public TabResponse serviceFee(@PathVariable UUID id, @Valid @RequestBody TabServiceFeeRequest request) {
+        return service.setServiceFee(id, request);
+    }
+
     @PostMapping("/{id}/items")
     @Operation(summary = "Lançar item")
     public TabResponse addItem(@PathVariable UUID id, @Valid @RequestBody TabItemRequest request) {
@@ -117,6 +132,12 @@ public class TabController {
     @Operation(summary = "Unir outra comanda nesta")
     public TabResponse merge(@PathVariable UUID id, @Valid @RequestBody MergeTabRequest request) {
         return service.merge(id, request);
+    }
+
+    @PostMapping("/{id}/items/move")
+    @Operation(summary = "Mover itens para outra comanda aberta")
+    public TabResponse moveItems(@PathVariable UUID id, @Valid @RequestBody MoveTabItemsRequest request) {
+        return service.moveItems(id, request);
     }
 
     @PostMapping("/{id}/split")

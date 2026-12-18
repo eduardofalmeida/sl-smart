@@ -33,6 +33,8 @@ export interface Category {
   description?: string
   sortOrder: number
   active: boolean
+  kitchenStationCode?: string | null
+  serviceFeeExempt?: boolean
   productCount: number
   createdAt: string
   updatedAt: string
@@ -44,6 +46,8 @@ export interface CategoryPayload {
   parentId?: string
   description?: string
   sortOrder?: number
+  kitchenStationCode?: string
+  serviceFeeExempt?: boolean
   version?: number
 }
 
@@ -52,6 +56,10 @@ export interface AddonOption {
   name: string
   price: Money
   active: boolean
+  /** Insumo baixado do estoque a cada adicional vendido (D-126). */
+  ingredientVariantId?: string
+  ingredientQuantity?: Money
+  ingredientName?: string
 }
 
 export interface AddonGroup {
@@ -73,7 +81,14 @@ export interface AddonGroupPayload {
   description?: string
   minSelect: number
   maxSelect: number
-  options: Array<{ id?: string; name: string; price: string; active?: boolean }>
+  options: Array<{
+    id?: string
+    name: string
+    price: string
+    active?: boolean
+    ingredientVariantId?: string
+    ingredientQuantity?: string
+  }>
   version?: number
 }
 
@@ -92,6 +107,9 @@ export interface RecipeItem {
   quantity: Money
   unitCost?: Money
   totalCost?: Money
+  /** Como o usuário digitou (ex.: 50 ml de uma garrafa em litros), D-126. */
+  inputUnit?: MeasureUnit
+  inputQuantity?: Money
 }
 
 export interface ComboItem {
@@ -113,6 +131,9 @@ export interface ProductVariant {
   active: boolean
   barcodes: string[]
   recipe: RecipeItem[]
+  /** Embalagem de compra: 1 purchaseUnit = purchaseFactor unidades de estoque (D-126). */
+  purchaseUnit?: MeasureUnit
+  purchaseFactor?: Money
 }
 
 export interface Product {
@@ -128,6 +149,8 @@ export interface Product {
   minStock?: Money
   ageRestricted: boolean
   sendToKitchen: boolean
+  kitchenStationCode?: string | null
+  serviceFeeExempt?: boolean
   ncm?: string
   cest?: string
   cfop?: string
@@ -157,6 +180,7 @@ export interface ProductSummary {
   codes: string[]
   tags: string[]
   thumbnailUrl?: string
+  hasRecipe?: boolean
   version: number
 }
 
@@ -180,6 +204,8 @@ export interface ProductPayload {
   minStock?: string
   ageRestricted?: boolean
   sendToKitchen?: boolean
+  kitchenStationCode?: string
+  serviceFeeExempt?: boolean
   ncm?: string
   cest?: string
   cfop?: string
@@ -192,7 +218,9 @@ export interface ProductPayload {
     costPrice?: string
     active?: boolean
     barcodes?: string[]
-    recipe?: Array<{ ingredientVariantId: string; quantity: string }>
+    recipe?: Array<{ ingredientVariantId: string; quantity: string; unit?: MeasureUnit }>
+    purchaseUnit?: MeasureUnit
+    purchaseFactor?: string
   }>
   comboItems?: Array<{ variantId: string; quantity: string }>
   addonGroupIds?: string[]

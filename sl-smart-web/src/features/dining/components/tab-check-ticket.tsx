@@ -1,8 +1,9 @@
 import { useTranslation } from 'react-i18next'
 import { formatDateTime, formatMoney } from '@/lib/format'
 import type { Tab } from '../api/dining-api'
+import { formatPercent } from './service-fee-value'
 
-function money(value: string | number): number {
+function money(value: string | number | null | undefined): number {
   if (value === null || value === undefined || value === '') return 0
   return Number(value)
 }
@@ -13,6 +14,8 @@ export function TabCheckTicket({ tab, storeName }: { tab: Tab; storeName: string
   const lines = tab.items.filter((item) => item.status !== 'CANCELLED')
   const discount = money(tab.discountAmount)
   const surcharge = money(tab.surchargeAmount)
+  // Depois do fechamento a taxa vem da venda; antes, da comanda (D-124).
+  const serviceFee = tab.sale ? money(tab.sale.serviceFeeAmount) : money(tab.serviceFeeAmount)
   const title = tab.status === 'CLOSED' ? t('dining.ticket.closedTitle') : t('dining.ticket.checkTitle')
 
   return (
@@ -66,6 +69,12 @@ export function TabCheckTicket({ tab, storeName }: { tab: Tab; storeName: string
         <div className="print-ticket__row">
           <span>{t('dining.ticket.surcharge')}</span>
           <span>{formatMoney(tab.surchargeAmount)}</span>
+        </div>
+      ) : null}
+      {serviceFee > 0 ? (
+        <div className="print-ticket__row">
+          <span>{t('dining.serviceFee.line', { percent: formatPercent(tab.serviceFeePercent) })}</span>
+          <span>{formatMoney(serviceFee)}</span>
         </div>
       ) : null}
       <div className="print-ticket__row print-ticket__total">

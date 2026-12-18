@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -9,31 +9,78 @@ import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { formatMoney } from '@/lib/format'
 import { useMediaQuery } from '@/lib/use-media-query'
-import { posApi, posKeys, type StoreItem } from '@/features/pos/api/pos-api'
+import { posApi, posKeys, type AddonGroup, type StoreItem } from '@/features/pos/api/pos-api'
+import { AddonDialog } from '@/features/pos/components/addon-dialog'
+import { CategoryFilter } from '@/features/pos/components/category-filter'
+import { ProductTile } from '@/features/pos/components/product-tile'
+import { addonSelection, lineAmount, sameAddonIds, visibleAddonGroups } from '@/features/pos/pos-catalog'
 import { isOfflinePayment } from '@/features/offline/api/offline-api'
+
+interface KioskLine {
+  key: string
+  variantId: string
+  displayName: string
+  quantity: number
+  price: number
+  addonIds: string[]
+  addonUnit: number
+  addonNames: string[]
+}
 
 export function KioskPage() {
   const { t } = useTranslation()
-  const [cart, setCart] = React.useState<Array<{ variantId: string; displayName: string; quantity: number; price: number }>>([])
+  const queryClient = useQueryClient()
+  const [cart, setCart] = React.useState<KioskLine[]>([])
+  const [categoryId, setCategoryId] = React.useState<string>()
+  const [choice, setChoice] = React.useState<{ item: StoreItem; groups: AddonGroup[] } | null>(null)
   const context = useQuery({ queryKey: posKeys.context, queryFn: posApi.context })
   const items = useQuery({
-    queryKey: posKeys.items('', undefined),
-    queryFn: () => posApi.listItems('', undefined, { page: 0, size: 40 }),
+    queryKey: posKeys.items('', categoryId),
+    queryFn: () => posApi.listItems('', categoryId, { page: 0, size: 40 }),
     staleTime: 0,
     refetchOnWindowFocus: true,
   })
   const session = context.data?.session
   const methods = (context.data?.paymentMethods ?? []).filter(isOfflinePayment)
-  const total = cart.reduce((sum, line) => sum + line.price * line.quantity, 0)
+  const total = cart.reduce((sum, line) => sum + lineAmount(line.price, line.addonUnit, line.quantity), 0)
   const quantity = cart.reduce((sum, line) => sum + line.quantity, 0)
   const wide = useMediaQuery('(min-width: 768px)')
 
-  const add = (item: StoreItem) => {
+  const commit = (item: StoreItem, groups: AddonGroup[], addonIds: string[]) => {
+    const picked = addonSelection(groups, addonIds)
     setCart((current) => {
-      const existing = current.find((line) => line.variantId === item.variantId)
-      if (existing) return current.map((line) => line.variantId === item.variantId ? { ...line, quantity: line.quantity + 1 } : line)
-      return [...current, { variantId: item.variantId, displayName: item.displayName, quantity: 1, price: Number(item.price) }]
+      const existing = current.find((line) => line.variantId === item.variantId && sameAddonIds(line.addonIds, addonIds))
+      if (existing) return current.map((line) => line === existing ? { ...line, quantity: line.quantity + 1 } : line)
+      return [...current, {
+        key: `${item.variantId}:${crypto.randomUUID()}`,
+        variantId: item.variantId,
+        displayName: item.displayName,
+        quantity: 1,
+        price: Number(item.price),
+        addonIds,
+        addonUnit: picked.unit,
+        addonNames: picked.names,
+      }]
     })
+  }
+
+  /** Produto com complementos abre a escolha; sem complementos entra direto no carrinho. */
+  const add = async (item: StoreItem) => {
+    try {
+      const detail = await queryClient.fetchQuery({
+        queryKey: posKeys.item(item.variantId),
+        queryFn: () => posApi.item(item.variantId),
+        staleTime: 60_000,
+      })
+      const groups = visibleAddonGroups(detail.addonGroups)
+      if (groups.length > 0) {
+        setChoice({ item, groups })
+        return
+      }
+      commit(item, [], [])
+    } catch (error) {
+      toastApiError(error)
+    }
   }
 
   const pay = useMutation({
@@ -41,7 +88,7 @@ export function KioskPage() {
       const method = methods[0]
       if (!method) throw new Error(t('experience.kioskNoCash'))
       return posApi.createSale({
-        items: cart.map((line) => ({ variantId: line.variantId, quantity: String(line.quantity) })),
+        items: cart.map((line) => ({ variantId: line.variantId, quantity: String(line.quantity), addonIds: line.addonIds })),
         payments: [{ paymentMethodId: method.id, amount: total.toFixed(2), receivedAmount: total.toFixed(2) }],
       }, crypto.randomUUID())
     },
@@ -61,19 +108,14 @@ export function KioskPage() {
         <Button asChild variant="outline"><Link to="/pdv">{t('experience.backPos')}</Link></Button>
       </div>
       {!session ? <Alert variant="warning">{t('pos.noSession')}</Alert> : null}
+      {(context.data?.categories.length ?? 0) > 0 ? (
+        <CategoryFilter categories={context.data?.categories ?? []} value={categoryId} onChange={setCategoryId} />
+      ) : null}
       <div className={`grid flex-1 gap-4 ${wide ? 'grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]' : ''}`}>
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+        <div className="grid content-start grid-cols-2 gap-3 md:grid-cols-3">
+          {items.isError ? <QueryError error={items.error} onRetry={() => void items.refetch()} /> : null}
           {(items.data?.content ?? []).map((item) => (
-            <button
-              key={item.variantId}
-              type="button"
-              disabled={!session}
-              onClick={() => add(item)}
-              className="flex min-h-32 flex-col justify-between rounded-lg border bg-card p-4 text-left text-lg font-medium disabled:opacity-50"
-            >
-              <span className="line-clamp-3">{item.displayName}</span>
-              <span className="mt-3 text-xl font-semibold tabular-nums">{formatMoney(item.price)}</span>
-            </button>
+            <ProductTile key={item.variantId} item={item} size="kiosk" disabled={!session} onSelect={(picked) => void add(picked)} />
           ))}
         </div>
         {wide ? (
@@ -81,7 +123,12 @@ export function KioskPage() {
           <h2 className="text-xl font-semibold">{t('pos.cart')}</h2>
           <ul className="mt-3 space-y-2 text-lg">
             {cart.map((line) => (
-              <li key={line.variantId}>{line.quantity}× {line.displayName}</li>
+              <li key={line.key}>
+                {line.quantity}× {line.displayName}
+                {line.addonNames.length > 0 ? (
+                  <span className="block text-sm text-muted-foreground">{line.addonNames.join(', ')}</span>
+                ) : null}
+              </li>
             ))}
           </ul>
           <p className="mt-4 text-2xl font-bold">{formatMoney(total.toFixed(2))}</p>
@@ -91,6 +138,15 @@ export function KioskPage() {
         </aside>
         ) : null}
       </div>
+      <AddonDialog
+        choice={choice ? { key: choice.item.variantId, title: choice.item.displayName, groups: choice.groups, initialIds: [] } : null}
+        confirmLabel={t('pos.addToCart')}
+        onClose={() => setChoice(null)}
+        onConfirm={(ids) => {
+          if (choice) commit(choice.item, choice.groups, ids)
+          setChoice(null)
+        }}
+      />
       {wide ? null : (
         <div className="fixed inset-x-0 bottom-0 z-30 flex items-center gap-3 border-t bg-card p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <div className="min-w-0 flex-1">

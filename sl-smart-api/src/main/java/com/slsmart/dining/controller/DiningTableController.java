@@ -1,9 +1,13 @@
 package com.slsmart.dining.controller;
 
+import com.slsmart.dining.dto.CloseTableRequest;
+import com.slsmart.dining.dto.CloseTableResponse;
 import com.slsmart.dining.dto.DiningTableRequest;
 import com.slsmart.dining.dto.DiningTableResponse;
 import com.slsmart.dining.dto.TableLayoutRequest;
+import com.slsmart.dining.dto.TableTabsResponse;
 import com.slsmart.dining.service.DiningTableService;
+import com.slsmart.dining.service.TableBillingService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -17,6 +21,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -26,9 +31,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class DiningTableController {
 
     private final DiningTableService service;
+    private final TableBillingService billing;
 
-    public DiningTableController(DiningTableService service) {
+    public DiningTableController(DiningTableService service, TableBillingService billing) {
         this.service = service;
+        this.billing = billing;
     }
 
     @GetMapping
@@ -86,5 +93,27 @@ public class DiningTableController {
     @Operation(summary = "Liberar reserva")
     public DiningTableResponse unreserve(@PathVariable UUID id) {
         return service.unreserve(id);
+    }
+
+    @GetMapping("/{id}/tabs")
+    @PreAuthorize("hasAuthority('TAB_MANAGE')")
+    @Operation(summary = "Comandas abertas da mesa e total da mesa")
+    public TableTabsResponse tabs(@PathVariable UUID id) {
+        return billing.tabs(id);
+    }
+
+    @PostMapping("/{id}/check")
+    @PreAuthorize("hasAuthority('TAB_MANAGE')")
+    @Operation(summary = "Pré-conta da mesa inteira")
+    public TableTabsResponse check(@PathVariable UUID id) {
+        return billing.requestCheck(id);
+    }
+
+    @PostMapping("/{id}/close")
+    @PreAuthorize("hasAuthority('TAB_MANAGE')")
+    @Operation(summary = "Fechar a mesa inteira com um pagamento, uma venda por comanda")
+    public CloseTableResponse close(@PathVariable UUID id, @Valid @RequestBody CloseTableRequest request,
+                                    @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
+        return billing.close(id, request, idempotencyKey);
     }
 }

@@ -18,7 +18,15 @@ public record PurchaseOrderRequest(
         @NotEmpty @Valid List<Item> items,
         Long version) {
 
+    /**
+     * Com {@code packaged = true}, quantidade e custo estão na embalagem de compra da variação (caixa, fardo);
+     * o recebimento converte para a unidade de estoque (D-126).
+     */
     public record Item(@NotNull UUID variantId, @NotNull @PositiveQuantity BigDecimal quantity,
-                       @NotNull @Money BigDecimal unitCost) {
+                       @NotNull @Money BigDecimal unitCost, Boolean packaged) {
+
+        public Item(UUID variantId, BigDecimal quantity, BigDecimal unitCost) {
+            this(variantId, quantity, unitCost, null);
+        }
     }
 }

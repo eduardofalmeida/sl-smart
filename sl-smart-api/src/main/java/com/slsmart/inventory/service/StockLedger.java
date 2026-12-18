@@ -6,6 +6,7 @@ import com.slsmart.inventory.domain.MovementDirection;
 import com.slsmart.inventory.domain.StockBalance;
 import com.slsmart.inventory.domain.StockLot;
 import com.slsmart.inventory.domain.StockMovement;
+import com.slsmart.inventory.domain.StockReason;
 import com.slsmart.inventory.repository.StockBalanceRepository;
 import com.slsmart.inventory.repository.StockLotRepository;
 import com.slsmart.inventory.repository.StockMovementRepository;
@@ -13,6 +14,7 @@ import com.slsmart.shared.exception.BusinessRuleException;
 import com.slsmart.shared.exception.ResourceNotFoundException;
 import com.slsmart.shared.tenant.TenantContext;
 import com.slsmart.shared.validation.Normalizers;
+import com.slsmart.tenant.domain.StockShortagePolicy;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;
@@ -37,10 +39,12 @@ public class StockLedger {
     private final StockLotRepository lots;
     private final StockMovementRepository movements;
     private final CatalogStockQuery catalog;
+    private final StockSettingsService settings;
     private final Clock clock;
 
     public StockLedger(StockBalanceRepository balances, StockLotRepository lots, StockMovementRepository movements,
-                       CatalogStockQuery catalog, Clock clock) {
+                       CatalogStockQuery catalog, StockSettingsService settings, Clock clock) {
+        this.settings = settings;
         this.balances = balances;
         this.lots = lots;
         this.movements = movements;
@@ -56,8 +60,43 @@ public class StockLedger {
                 .toList();
     }
 
+    /**
+     * Baixa de venda conforme a regra da loja para insumo insuficiente (D-126): BLOCK recusa a venda; WARN
+     * vende e devolve os avisos; IGNORE vende calado. Nas duas últimas o saldo pode ficar negativo.
+     */
+    @Transactional
+    public List<String> applySale(UUID storeId, List<LedgerCommand> commands) {
+        StockShortagePolicy policy = settings.policy(storeId);
+        List<LedgerCommand> sorted = commands.stream()
+                .sorted(Comparator.comparing(LedgerCommand::variantId).thenComparing(LedgerCommand::storeId))
+                .toList();
+        List<String> shortages = new ArrayList<>();
+        for (LedgerCommand command : sorted) {
+            StockableVariant variant = catalog.requireTracked(command.variantId());
+            BigDecimal qty = command.quantity().setScale(StockBalance.QTY_SCALE, RoundingMode.HALF_UP);
+            BigDecimal available = lockBalance(command.storeId(), command.variantId()).available();
+            if (available.compareTo(qty) < 0) {
+                shortages.add(variant.displayName() + ": disponível " + plain(available) + ", necessário "
+                        + plain(qty));
+            }
+        }
+        if (!shortages.isEmpty() && policy == StockShortagePolicy.BLOCK) {
+            throw new BusinessRuleException("Estoque insuficiente. " + String.join("; ", shortages) + ".");
+        }
+        sorted.forEach(command -> apply(command, policy != StockShortagePolicy.BLOCK));
+        return policy == StockShortagePolicy.WARN ? shortages : List.of();
+    }
+
+    private static String plain(BigDecimal value) {
+        return value.stripTrailingZeros().toPlainString();
+    }
+
     @Transactional
     public StockMovement apply(LedgerCommand command) {
+        return apply(command, false);
+    }
+
+    private StockMovement apply(LedgerCommand command, boolean allowShortage) {
         StockableVariant variant = catalog.requireTracked(command.variantId());
         BigDecimal qty = command.quantity().setScale(StockBalance.QTY_SCALE, RoundingMode.HALF_UP);
         if (qty.compareTo(BigDecimal.ZERO) <= 0) {
@@ -71,7 +110,8 @@ public class StockLedger {
         var expiry = command.expiryDate();
 
         if (direction == MovementDirection.OUT) {
-            if (balance.available().compareTo(qty) < 0) {
+            boolean shortageAllowed = allowShortage && command.reason() == StockReason.SALE;
+            if (!shortageAllowed && balance.available().compareTo(qty) < 0) {
                 throw new BusinessRuleException("Estoque insuficiente para \"" + variant.displayName()
                         + "\". Disponível: " + balance.available().stripTrailingZeros().toPlainString() + ".");
             }

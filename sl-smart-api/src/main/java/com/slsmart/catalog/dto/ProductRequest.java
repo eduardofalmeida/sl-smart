@@ -31,6 +31,9 @@ public record ProductRequest(
         @DecimalMin("0") @Digits(integer = 11, fraction = 3) BigDecimal minStock,
         Boolean ageRestricted,
         Boolean sendToKitchen,
+        @Schema(description = "Código da estação do KDS; prevalece sobre o da categoria (D-122).")
+        @Size(max = 20) String kitchenStationCode,
+        @Schema(description = "Não paga taxa de serviço, mesmo que a categoria pague (D-124).") Boolean serviceFeeExempt,
         @Pattern(regexp = "^$|^[0-9]{4}\\.?[0-9]{2}\\.?[0-9]{2}$", message = "NCM deve ter 8 dígitos.") String ncm,
         @Pattern(regexp = "^$|^[0-9]{2}\\.?[0-9]{3}\\.?[0-9]{2}$", message = "CEST deve ter 7 dígitos.") String cest,
         @Pattern(regexp = "^$|^[1-7]\\.?[0-9]{3}$", message = "CFOP inválido.") String cfop,
@@ -49,12 +52,18 @@ public record ProductRequest(
             @DecimalMin("0") @Digits(integer = 10, fraction = 4) BigDecimal costPrice,
             Boolean active,
             @Size(max = 10) List<@NotBlank String> barcodes,
-            @Size(max = 50) List<@Valid @NotNull RecipeItem> recipe) {
+            @Size(max = 50) List<@Valid @NotNull RecipeItem> recipe,
+            @Schema(description = "Unidade de compra (CX, FD, DZ...). Vai junto com purchaseFactor (D-126).")
+            MeasureUnit purchaseUnit,
+            @Schema(description = "Quantas unidades de estoque vêm em 1 unidade de compra.")
+            @DecimalMin(value = "0", inclusive = false) @Digits(integer = 9, fraction = 3) BigDecimal purchaseFactor) {
     }
 
     public record RecipeItem(
             @NotNull UUID ingredientVariantId,
-            @NotNull @DecimalMin(value = "0", inclusive = false) @Digits(integer = 10, fraction = 4) BigDecimal quantity) {
+            @NotNull @DecimalMin(value = "0", inclusive = false) @Digits(integer = 10, fraction = 4) BigDecimal quantity,
+            @Schema(description = "Unidade em que a quantidade foi digitada; convertida para a do insumo (D-126).")
+            MeasureUnit unit) {
     }
 
     public record ComboItem(

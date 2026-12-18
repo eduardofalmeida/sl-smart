@@ -40,6 +40,7 @@ class ReportServiceMoreTest {
     @Mock private DeliveryOrderRepository deliveries;
     @Mock private CommissionRepository commissions;
     @Mock private AuditLogRepository auditLogs;
+    @Mock private com.slsmart.identity.repository.AppUserRepository users;
 
     private ReportService service;
     private final UUID tenantId = UUID.randomUUID();
@@ -49,7 +50,7 @@ class ReportServiceMoreTest {
     @BeforeEach
     void setUp() {
         service = new ReportService(sales, items, balances, sessions, receivables, payables, deliveries, commissions,
-                auditLogs);
+                auditLogs, users);
         TenantContext.enterTenant(tenantId);
         StoreContext.set(UUID.randomUUID());
     }

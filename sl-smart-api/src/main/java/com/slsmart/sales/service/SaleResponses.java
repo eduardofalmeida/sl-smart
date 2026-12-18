@@ -15,8 +15,10 @@ final class SaleResponses {
         return new SaleResponse(
                 sale.getId(), sale.getStoreId(), sale.getSessionId(), sale.getTabId(), sale.getNumber(), sale.getStatus(),
                 sale.getOperatorId(), sale.getCustomerId(), sale.getCustomerDocument(), sale.getNotes(), sale.getSubtotal(),
-                sale.getDiscountAmount(), sale.getSurchargeAmount(), sale.getTotal(), sale.getChangeAmount(),
-                sale.isStockApplied(), sale.getCancelledAt(), sale.getCancelReason(),
+                sale.getDiscountAmount(), sale.getSurchargeAmount(), sale.getServiceFeeAmount(), sale.getWaiterId(),
+                sale.getTotal(), sale.getChangeAmount(),
+                sale.isStockApplied(), sale.getStockWarnings().isEmpty() ? null : List.copyOf(sale.getStockWarnings()),
+                sale.getCancelledAt(), sale.getCancelReason(),
                 sale.getItems().stream().map(SaleResponses::item).toList(),
                 sale.getPayments().stream().map(SaleResponses::payment).toList(),
                 sale.getCreatedAt(), sale.getUpdatedAt(), sale.getVersion());
